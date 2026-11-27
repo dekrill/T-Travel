@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.Color
 
 val TYellow = Color(0xFFFEDD2C)         // Фирменный жёлтый (акцент кнопок, плашек)
 val TBlack = Color(0xFF1C1C1E)          // Основной текст, заголовки, иконки
-val TDarkGray = Color(0xFF2C2C2E)       // Второстепенный тёмный
+val TDarkGray = Color(0xFF303030)       // Второстепенный тёмный
 val TLightGray = Color(0xFFF2F3F5)      // Светло-серый фон карточек и полей
 val TSecondaryText = Color(0xFF8E8E93)  // Подписи, подсказки, второстепенный текст
 val TWhite = Color(0xFFFFFFFF)          // Основной фон экрана
