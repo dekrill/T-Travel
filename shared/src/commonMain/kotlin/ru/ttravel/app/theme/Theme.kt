@@ -6,12 +6,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 val TYellow = Color(0xFFFEDD2C)         // Фирменный жёлтый (акцент кнопок, плашек)
+val TYellowPressed = Color(0xFFF5CE1C)  // Жёлтый при нажатии
 val TBlack = Color(0xFF1C1C1E)          // Основной текст, заголовки, иконки
 val TDarkGray = Color(0xFF303030)       // Второстепенный тёмный
 val TLightGray = Color(0xFFF2F3F5)      // Светло-серый фон карточек и полей
+val TSurfaceBg = Color(0xFFF6F7F8)      // Мягкий фон экранов с карточками
+val TBorderGray = Color(0xFFE5E7EB)     // Тонкие разделители и границы
 val TSecondaryText = Color(0xFF8E8E93)  // Подписи, подсказки, второстепенный текст
-val TWhite = Color(0xFFFFFFFF)          // Основной фон экрана
+val TWhite = Color(0xFFFFFFFF)          // Основной фон экрана / карточек
 val TGreen = Color(0xFF34C759)          // Позитивный баланс, статус «успешно»
+val TGreenSoft = Color(0xFFE8F8EE)      // Мягкая подложка позитивного статуса
+val TRed = Color(0xFFF5222D)            // Спорный расход, ошибка, долг
+val TRedSoft = Color(0xFFFFF1F0)        // Мягкая подложка спорного расхода
+val TBlueAccent = Color(0xFFA2C6F9)     // Пастельный голубой акцент (из Figma)
+val TCyanAccent = Color(0xFFB0E1E5)     // Пастельный бирюзовый акцент (из Figma)
+val TPurpleAccent = Color(0xFFB5B1EF)   // Пастельный фиолетовый акцент (бейджи ролей)
 
 private val LightColorScheme = lightColorScheme(
     primary = TYellow,
