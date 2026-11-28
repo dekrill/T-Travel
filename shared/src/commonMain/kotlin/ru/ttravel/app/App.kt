@@ -8,21 +8,33 @@ import androidx.compose.runtime.setValue
 import ru.ttravel.app.theme.TTravelTheme
 import ru.ttravel.app.ui.components.UiKitShowcaseScreen
 import ru.ttravel.app.ui.onboarding.OnboardingScreen
+import ru.ttravel.app.ui.qr.QrScannerScreen
+
+private enum class DemoDestination {
+    ONBOARDING,
+    UI_KIT,
+    QR_SCANNER
+}
 
 @Composable
 fun App() {
-    var showUiKit by remember { mutableStateOf(false) }
+    var currentScreen by remember { mutableStateOf(DemoDestination.ONBOARDING) }
 
     TTravelTheme {
-        if (showUiKit) {
-            UiKitShowcaseScreen(
-                onBackClick = { showUiKit = false }
-            )
-        } else {
-            OnboardingScreen(
+        when (currentScreen) {
+            DemoDestination.ONBOARDING -> OnboardingScreen(
                 userName = "Кирилл",
-                onInterestingClick = { showUiKit = true },
-                onScanQrClick = {}
+                onInterestingClick = { currentScreen = DemoDestination.UI_KIT },
+                onScanQrClick = { currentScreen = DemoDestination.QR_SCANNER }
+            )
+
+            DemoDestination.UI_KIT -> UiKitShowcaseScreen(
+                onBackClick = { currentScreen = DemoDestination.ONBOARDING }
+            )
+
+            DemoDestination.QR_SCANNER -> QrScannerScreen(
+                onBackClick = { currentScreen = DemoDestination.ONBOARDING },
+                onJoinTripByCode = { _ -> currentScreen = DemoDestination.ONBOARDING }
             )
         }
     }
