@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.jetbrains.compose.resources.painterResource
 import ru.ttravel.app.theme.TBlack
+import ru.ttravel.app.theme.TPurple
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TWhite
 import ru.ttravel.app.theme.TYellow
@@ -186,7 +187,7 @@ fun QrScannerScreen(
             }
         )
 
-        // Верхняя панель с кнопкой «Назад» (всегда поверх)
+        // Верхняя панель с фиолетовой кнопкой «Назад» (#A44FFE, как в Figma)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -196,33 +197,32 @@ fun QrScannerScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
                     .clickable(onClick = onBackClick),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(18.dp)) {
+                Canvas(modifier = Modifier.size(20.dp)) {
                     val midY = size.height / 2f
                     drawLine(
-                        color = TWhite,
+                        color = TPurple,
                         start = Offset(size.width * 0.85f, midY),
                         end = Offset(size.width * 0.15f, midY),
-                        strokeWidth = 2.2.dp.toPx(),
+                        strokeWidth = 2.4.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = TWhite,
+                        color = TPurple,
                         start = Offset(size.width * 0.45f, size.height * 0.2f),
                         end = Offset(size.width * 0.15f, midY),
-                        strokeWidth = 2.2.dp.toPx(),
+                        strokeWidth = 2.4.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = TWhite,
+                        color = TPurple,
                         start = Offset(size.width * 0.45f, size.height * 0.8f),
                         end = Offset(size.width * 0.15f, midY),
-                        strokeWidth = 2.2.dp.toPx(),
+                        strokeWidth = 2.4.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
@@ -314,20 +314,20 @@ private fun ScannedResultSheet(
                 .padding(horizontal = 20.dp, vertical = 24.dp)
         ) {
             Text(
-                text = "QR-код распознан",
+                text = "Друг найден",
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 color = TBlack
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Код приглашения: $code",
+                text = "Код пользователя: $code",
                 fontSize = 15.sp,
                 color = TSecondaryText
             )
             Spacer(modifier = Modifier.height(20.dp))
             TPrimaryButton(
-                text = "Присоединиться к поездке",
+                text = "Добавить в друзья",
                 onClick = onJoinClick
             )
             Spacer(modifier = Modifier.height(10.dp))
