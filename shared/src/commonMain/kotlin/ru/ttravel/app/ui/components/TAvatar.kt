@@ -36,14 +36,10 @@ import ru.ttravel.app.theme.TWhite
 import ru.ttravel.app.theme.TYellow
 
 /**
- * Уникальные роли участников в поездке (меняются от поездки к поездке).
+ * Роли участников в поездке: Организатор и Участник.
  */
 enum class TripRole(val title: String, val badgeColor: Color) {
     ORGANIZER("Организатор", TYellow),
-    GUIDE("Гид", TBlueAccent),
-    TRANSLATOR("Переводчик", TPurpleAccent),
-    TREASURER("Казначей", TCyanAccent),
-    PHOTOGRAPHER("Фотограф", TLightGray),
     MEMBER("Участник", TLightGray)
 }
 
@@ -166,7 +162,7 @@ fun TAvatar(
 }
 
 /**
- * Компактный бейдж роли участника (например, «Переводчик», «Гид», «Организатор»).
+ * Компактный бейдж роли участника («Организатор» / «Участник»).
  */
 @Composable
 fun TRoleBadge(
@@ -175,7 +171,6 @@ fun TRoleBadge(
     customTitle: String? = null
 ) {
     val label = customTitle ?: role.title
-    val textColor = if (role == TripRole.TRANSLATOR) TWhite else TBlack
 
     Box(
         modifier = modifier
@@ -188,7 +183,7 @@ fun TRoleBadge(
             text = label,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = textColor,
+            color = TBlack,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.ttravel.app.theme.TBlack
 import ru.ttravel.app.theme.TLightGray
+import ru.ttravel.app.theme.TPurple
 import ru.ttravel.app.theme.TRed
 import ru.ttravel.app.theme.TRedSoft
 import ru.ttravel.app.theme.TWhite
@@ -108,21 +109,21 @@ fun TBackTopBar(
                 Canvas(modifier = Modifier.size(18.dp)) {
                     val midY = size.height / 2f
                     drawLine(
-                        color = TBlack,
+                        color = TPurple,
                         start = Offset(size.width * 0.85f, midY),
                         end = Offset(size.width * 0.15f, midY),
                         strokeWidth = 2.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = TBlack,
+                        color = TPurple,
                         start = Offset(size.width * 0.45f, size.height * 0.2f),
                         end = Offset(size.width * 0.15f, midY),
                         strokeWidth = 2.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = TBlack,
+                        color = TPurple,
                         start = Offset(size.width * 0.45f, size.height * 0.8f),
                         end = Offset(size.width * 0.15f, midY),
                         strokeWidth = 2.dp.toPx(),

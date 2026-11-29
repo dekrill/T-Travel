@@ -112,19 +112,19 @@ fun UiKitShowcaseScreen(
                 )
                 TAvatar(
                     name = "Полина",
-                    role = TripRole.TRANSLATOR,
+                    role = TripRole.MEMBER,
                     hat = CountryHat.THAILAND,
                     showNameAndRole = true
                 )
                 TAvatar(
                     name = "Ева",
-                    role = TripRole.GUIDE,
+                    role = TripRole.MEMBER,
                     hat = CountryHat.JAPAN,
                     showNameAndRole = true
                 )
                 TAvatar(
                     name = "Евгений",
-                    role = TripRole.PHOTOGRAPHER,
+                    role = TripRole.MEMBER,
                     hat = CountryHat.FRANCE,
                     showNameAndRole = true
                 )
@@ -135,9 +135,7 @@ fun UiKitShowcaseScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TRoleBadge(role = TripRole.ORGANIZER)
-                TRoleBadge(role = TripRole.GUIDE)
-                TRoleBadge(role = TripRole.TRANSLATOR)
-                TRoleBadge(role = TripRole.TREASURER)
+                TRoleBadge(role = TripRole.MEMBER)
             }
         }
 
