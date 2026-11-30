@@ -129,8 +129,14 @@ class TTravelRepository(
     }
 
     suspend fun createTrip(trip: TripDto): Result<TripDto> = runCatching {
+        val uid = currentUserId() ?: ensureSignedIn(defaultName = "Кирилл").getOrThrow().id
+        val tripToInsert = if (trip.createdBy.isBlank() || trip.createdBy != uid) {
+            trip.copy(createdBy = uid)
+        } else {
+            trip
+        }
         client.postgrest.from("trips")
-            .insert(trip) { select() }
+            .insert(tripToInsert) { select() }
             .decodeSingle<TripDto>()
     }
 

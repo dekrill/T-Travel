@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
+import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.TBlack
 import ru.ttravel.app.theme.TLightGray
 import ru.ttravel.app.theme.TPurple
@@ -54,6 +55,7 @@ import ru.ttravel.app.ui.components.TAvatar
 import ru.ttravel.app.ui.components.TSearchField
 import ru.ttravel.app.ui.components.TripRole
 import ru.ttravel.app.ui.onboarding.AvatarPreset
+import ru.ttravel.app.ui.trips.TripsScreen
 import ttravel.shared.generated.resources.Res
 import ttravel.shared.generated.resources.ic_link
 import ttravel.shared.generated.resources.ic_qr_scan
@@ -82,7 +84,9 @@ fun HomeScreen(
     userName: String,
     avatarPreset: AvatarPreset,
     friends: List<FriendItem>,
-    onScanQrClick: () -> Unit
+    onScanQrClick: () -> Unit,
+    repository: TTravelRepository = remember { TTravelRepository() },
+    onOrganizeTripClick: () -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var showCopiedBanner by remember { mutableStateOf(false) }
@@ -105,11 +109,20 @@ fun HomeScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-            ) {
+            when (selectedTab) {
+                1 -> {
+                    TripsScreen(
+                        repository = repository,
+                        onOrganizeTripClick = onOrganizeTripClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                else -> {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                    ) {
                 // Верхний белый блок с поиском, профилем и сторис
                 Column(
                     modifier = Modifier
@@ -339,6 +352,8 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
             }
+        }
+    }
 
             // Нижний таб-бар
             Row(

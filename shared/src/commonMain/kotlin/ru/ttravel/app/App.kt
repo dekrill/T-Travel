@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import ru.ttravel.app.data.model.CountryDto
 import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.TTravelTheme
 import ru.ttravel.app.ui.components.CountryHat
@@ -19,12 +20,18 @@ import ru.ttravel.app.ui.onboarding.OnboardingAvatarScreen
 import ru.ttravel.app.ui.onboarding.OnboardingGuideScreen
 import ru.ttravel.app.ui.onboarding.OnboardingScreen
 import ru.ttravel.app.ui.qr.QrScannerScreen
+import ru.ttravel.app.ui.trips.CreateTripScreen
+import ru.ttravel.app.ui.trips.SelectCountryScreen
+import ru.ttravel.app.ui.trips.SelectDatesScreen
 
 private enum class AppRoute {
     ONBOARDING_WELCOME,
     ONBOARDING_AVATAR,
     ONBOARDING_GUIDE,
     HOME,
+    CREATE_TRIP,
+    SELECT_COUNTRY,
+    SELECT_DATES,
     QR_SCANNER
 }
 
@@ -33,6 +40,10 @@ fun App() {
     var currentRoute by remember { mutableStateOf(AppRoute.ONBOARDING_WELCOME) }
     var previousRoute by remember { mutableStateOf(AppRoute.ONBOARDING_WELCOME) }
     var selectedAvatar by remember { mutableStateOf(AvatarPreset.MALE) }
+    var tripCountry by remember { mutableStateOf<CountryDto?>(null) }
+    var tripPeriodDisplay by remember { mutableStateOf("") }
+    var tripStartDate by remember { mutableStateOf("2026-11-30") }
+    var tripEndDate by remember { mutableStateOf("2026-12-14") }
     val friends = remember { mutableStateListOf<FriendItem>() }
     val repository = remember { TTravelRepository() }
     val coroutineScope = rememberCoroutineScope()
@@ -96,9 +107,46 @@ fun App() {
                 userName = "Кирилл",
                 avatarPreset = selectedAvatar,
                 friends = friends,
+                repository = repository,
                 onScanQrClick = {
                     previousRoute = AppRoute.HOME
                     currentRoute = AppRoute.QR_SCANNER
+                },
+                onOrganizeTripClick = {
+                    currentRoute = AppRoute.CREATE_TRIP
+                }
+            )
+
+            AppRoute.CREATE_TRIP -> CreateTripScreen(
+                repository = repository,
+                selectedCountry = tripCountry,
+                selectedPeriodDisplay = tripPeriodDisplay,
+                startDate = tripStartDate,
+                endDate = tripEndDate,
+                onBackClick = { currentRoute = AppRoute.HOME },
+                onOpenCountryPicker = { currentRoute = AppRoute.SELECT_COUNTRY },
+                onOpenDatesPicker = { currentRoute = AppRoute.SELECT_DATES },
+                onTripCreated = { currentRoute = AppRoute.HOME }
+            )
+
+            AppRoute.SELECT_COUNTRY -> SelectCountryScreen(
+                repository = repository,
+                onBackClick = { currentRoute = AppRoute.CREATE_TRIP },
+                onCountrySelected = { country ->
+                    tripCountry = country
+                    currentRoute = AppRoute.CREATE_TRIP
+                }
+            )
+
+            AppRoute.SELECT_DATES -> SelectDatesScreen(
+                initialStartDate = tripStartDate,
+                initialEndDate = tripEndDate,
+                onBackClick = { currentRoute = AppRoute.CREATE_TRIP },
+                onDatesSelected = { display, start, end ->
+                    tripPeriodDisplay = display
+                    tripStartDate = start
+                    tripEndDate = end
+                    currentRoute = AppRoute.CREATE_TRIP
                 }
             )
 
