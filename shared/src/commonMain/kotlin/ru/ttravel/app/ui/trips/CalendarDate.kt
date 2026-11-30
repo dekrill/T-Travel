@@ -1,5 +1,7 @@
 package ru.ttravel.app.ui.trips
 
+import ru.ttravel.app.data.model.TripDto
+
 /**
  * Простая кроссплатформенная дата (без JVM-зависимого java.time) для календаря и расчёта длительности.
  */
@@ -97,4 +99,50 @@ data class CalendarDate(
         fun daysInclusive(start: CalendarDate, end: CalendarDate): Int =
             ((end.toEpochDay() - start.toEpochDay()) + 1L).coerceAtLeast(1L).toInt()
     }
+}
+
+fun formatDurationDaysRu(startDate: String, endDate: String): String {
+    val start = CalendarDate.parseIsoOrNull(startDate) ?: return "10 дней"
+    val end = CalendarDate.parseIsoOrNull(endDate) ?: return "10 дней"
+    val days = CalendarDate.daysInclusive(start, end)
+    val mod100 = days % 100
+    val mod10 = days % 10
+    val word = when {
+        mod100 in 11..14 -> "дней"
+        mod10 == 1 -> "день"
+        mod10 in 2..4 -> "дня"
+        else -> "дней"
+    }
+    return "$days $word"
+}
+
+/**
+ * Выбирает ближайшую к [todayEpochDay] поездку:
+ * 1) текущая (идёт прямо сейчас),
+ * 2) ближайшая будущая,
+ * 3) самая недавняя прошедшая.
+ */
+fun selectNearestTrip(trips: List<TripDto>, todayEpochDay: Long): TripDto? {
+    if (trips.isEmpty()) return null
+
+    val parsed = trips.map { trip ->
+        val start = CalendarDate.parseIsoOrNull(trip.startDate)?.toEpochDay()
+        val end = CalendarDate.parseIsoOrNull(trip.endDate)?.toEpochDay() ?: start
+        Triple(trip, start, end)
+    }
+
+    val ongoing = parsed
+        .filter { (_, start, end) -> start != null && end != null && todayEpochDay in start..end }
+        .minByOrNull { (_, _, end) -> end!! }
+    if (ongoing != null) return ongoing.first
+
+    val upcoming = parsed
+        .filter { (_, start, _) -> start != null && start > todayEpochDay }
+        .minByOrNull { (_, start, _) -> start!! }
+    if (upcoming != null) return upcoming.first
+
+    val recentPast = parsed
+        .filter { (_, _, end) -> end != null && end < todayEpochDay }
+        .maxByOrNull { (_, _, end) -> end!! }
+    return recentPast?.first ?: trips.firstOrNull()
 }

@@ -184,7 +184,17 @@ class TTravelRepository(
     }
 
     suspend fun updateTripCover(tripId: String, coverUrl: String?): Result<TripDto> = runCatching {
-        val rows = client.postgrest.from("trips").update(
+        val rpcRows = runCatching {
+            client.postgrest.rpc(
+                function = "update_trip_cover",
+                parameters = buildJsonObject {
+                    put("p_trip_id", tripId)
+                    put("p_cover_url", coverUrl)
+                }
+            ).decodeList<TripDto>()
+        }.getOrNull()
+
+        val rows = rpcRows ?: client.postgrest.from("trips").update(
             {
                 set("cover_url", coverUrl)
             }

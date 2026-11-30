@@ -82,6 +82,7 @@ fun App() {
                 avatarPreset = selectedAvatar.name.lowercase()
             ).onSuccess {
                 repository.syncPendingQueue()
+                tripsRefreshKey++
                 repository.fetchFriends().onSuccess { remoteFriends ->
                     remoteFriends.forEach { profile ->
                         if (friends.none { it.name == profile.name }) {
@@ -265,6 +266,11 @@ fun App() {
                 onScanQrClick = {
                     previousRoute = AppRoute.EDIT_TRIP
                     currentRoute = AppRoute.QR_SCANNER
+                },
+                onTripCoverUpdated = { updatedTrip ->
+                    selectedTrip = updatedTrip
+                    tripsRefreshKey++
+                    tripDetailRefreshKey++
                 },
                 onTripSaved = { updatedTrip ->
                     editCoverBytes = null

@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -90,6 +91,7 @@ fun EditTripScreen(
     onOpenCountryPicker: () -> Unit,
     onOpenDatesPicker: () -> Unit,
     onScanQrClick: () -> Unit = {},
+    onTripCoverUpdated: (TripDto) -> Unit = {},
     onTripSaved: (TripDto) -> Unit,
     onTripDeletedOrLeft: () -> Unit,
     modifier: Modifier = Modifier
@@ -102,17 +104,48 @@ fun EditTripScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val clipboardManager = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val openCoverPicker = rememberGalleryImagePicker { bytes -> onCoverBytesChange(bytes) }
 
     val titleFocusRequester = remember { FocusRequester() }
     val budgetFocusRequester = remember { FocusRequester() }
 
     var isSubmitting by remember { mutableStateOf(false) }
+    var isUploadingCover by remember { mutableStateOf(false) }
     var isDeletingOrLeaving by remember { mutableStateOf(false) }
     var showConfirmDangerDialog by remember { mutableStateOf(false) }
     var validationAttempted by remember { mutableStateOf(false) }
 
     var isOrganizer by remember { mutableStateOf(trip?.createdBy == currentUserId) }
+
+    val openCoverPicker = rememberGalleryImagePicker { bytes ->
+        onCoverBytesChange(bytes)
+        if (!isOrganizer && !tripId.isNullOrBlank()) {
+            isUploadingCover = true
+            coroutineScope.launch {
+                repository.uploadTripCover(tripId, bytes).onSuccess { publicUrl ->
+                    repository.updateTripCover(tripId, publicUrl).onSuccess { updatedTrip ->
+                        isUploadingCover = false
+                        onCoverBytesChange(null)
+                        onTripCoverUpdated(updatedTrip)
+                        snackbarHostState.showSnackbar("Обложка поездки обновлена")
+                    }.onFailure { err ->
+                        isUploadingCover = false
+                        onCoverBytesChange(null)
+                        snackbarHostState.showSnackbar(
+                            err.message?.lineSequence()?.firstOrNull()?.take(120)
+                                ?: "Не удалось сохранить обложку"
+                        )
+                    }
+                }.onFailure { err ->
+                    isUploadingCover = false
+                    onCoverBytesChange(null)
+                    snackbarHostState.showSnackbar(
+                        err.message?.lineSequence()?.firstOrNull()?.take(120)
+                            ?: "Не удалось загрузить обложку"
+                    )
+                }
+            }
+        }
+    }
     var initialMemberIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var availableUsers by remember { mutableStateOf<List<UserProfileDto>>(emptyList()) }
     val selectedMemberIds = remember { mutableStateListOf<String>() }
@@ -158,7 +191,7 @@ fun EditTripScreen(
             containerColor = TWhite,
             title = {
                 Text(
-                    text = if (isOrganizer) "Удалить поездку?" else "Выйти из поездки?",
+                    text = if (isOrganizer) "Удалить поездку?" else "Покинуть поездку?",
                     fontWeight = FontWeight.Bold,
                     color = TBlack
                 )
@@ -201,7 +234,7 @@ fun EditTripScreen(
                     }
                 ) {
                     Text(
-                        text = if (isOrganizer) "Удалить" else "Выйти",
+                        text = if (isOrganizer) "Удалить" else "Покинуть",
                         color = TRed,
                         fontWeight = FontWeight.Bold
                     )
@@ -260,7 +293,11 @@ fun EditTripScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Планы изменились? Измените параметры поездки, чтобы все прошло по плану",
+                text = if (isOrganizer) {
+                    "Планы изменились? Измените параметры поездки, чтобы все прошло по плану"
+                } else {
+                    "Изменять настройки поездки может только организатор"
+                },
                 fontSize = 15.sp,
                 color = TSecondaryText,
                 lineHeight = 20.sp
@@ -274,6 +311,7 @@ fun EditTripScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             EditInputContainer(
+                enabled = isOrganizer,
                 isError = validationAttempted && !isTitleValid,
                 onClick = {
                     titleFocusRequester.requestFocus()
@@ -287,13 +325,15 @@ fun EditTripScreen(
                     BasicTextField(
                         value = title,
                         onValueChange = onTitleChange,
+                        enabled = isOrganizer,
+                        readOnly = !isOrganizer,
                         modifier = Modifier
                             .weight(1f)
                             .focusRequester(titleFocusRequester),
                         textStyle = TextStyle(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
-                            color = TBlack
+                            color = if (isOrganizer) TBlack else TSecondaryText
                         ),
                         cursorBrush = SolidColor(TBlack),
                         singleLine = true,
@@ -316,7 +356,7 @@ fun EditTripScreen(
                         }
                     )
 
-                    if (title.isNotEmpty()) {
+                    if (isOrganizer && title.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "✕",
@@ -339,6 +379,7 @@ fun EditTripScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             EditPickerContainer(
+                enabled = isOrganizer,
                 isError = validationAttempted && !isCountryValid,
                 onClick = {
                     focusManager.clearFocus()
@@ -355,7 +396,11 @@ fun EditTripScreen(
                         text = selectedCountry?.name ?: "Выберите страну",
                         fontSize = 16.sp,
                         fontWeight = if (selectedCountry != null) FontWeight.Medium else FontWeight.Normal,
-                        color = if (selectedCountry != null) TBlack else Color(0xFF9E9E9E)
+                        color = when {
+                            selectedCountry == null -> Color(0xFF9E9E9E)
+                            isOrganizer -> TBlack
+                            else -> TSecondaryText
+                        }
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (selectedCountry != null) {
@@ -391,6 +436,7 @@ fun EditTripScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             EditPickerContainer(
+                enabled = isOrganizer,
                 isError = validationAttempted && !isDatesValid,
                 onClick = {
                     focusManager.clearFocus()
@@ -407,7 +453,11 @@ fun EditTripScreen(
                         text = if (selectedPeriodDisplay.isNotEmpty()) selectedPeriodDisplay else "Указать период",
                         fontSize = 16.sp,
                         fontWeight = if (selectedPeriodDisplay.isNotEmpty()) FontWeight.Medium else FontWeight.Normal,
-                        color = if (selectedPeriodDisplay.isNotEmpty()) TBlack else Color(0xFF9E9E9E)
+                        color = when {
+                            selectedPeriodDisplay.isEmpty() -> Color(0xFF9E9E9E)
+                            isOrganizer -> TBlack
+                            else -> TSecondaryText
+                        }
                     )
                     Text(
                         text = "›",
@@ -426,6 +476,7 @@ fun EditTripScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             EditInputContainer(
+                enabled = isOrganizer,
                 isError = validationAttempted && !isBudgetValid,
                 onClick = {
                     budgetFocusRequester.requestFocus()
@@ -441,13 +492,15 @@ fun EditTripScreen(
                         onValueChange = { input ->
                             onBudgetChange(input.filter { it.isDigit() }.take(10))
                         },
+                        enabled = isOrganizer,
+                        readOnly = !isOrganizer,
                         modifier = Modifier
                             .weight(1f)
                             .focusRequester(budgetFocusRequester),
                         textStyle = TextStyle(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
-                            color = TBlack
+                            color = if (isOrganizer) TBlack else TSecondaryText
                         ),
                         cursorBrush = SolidColor(TBlack),
                         singleLine = true,
@@ -477,7 +530,7 @@ fun EditTripScreen(
                             text = " ₽",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = TBlack
+                            color = if (isOrganizer) TBlack else TSecondaryText
                         )
                     }
                 }
@@ -512,19 +565,18 @@ fun EditTripScreen(
                 onScanQrClick = onScanQrClick
             )
 
-            if (isOrganizer) {
-                Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-                TripCoverPickerSection(
-                    coverUrl = trip?.coverUrl,
-                    localPreviewBytes = coverBytes,
-                    onPickCoverClick = openCoverPicker
-                )
-            }
+            TripCoverPickerSection(
+                coverUrl = trip?.coverUrl,
+                localPreviewBytes = coverBytes,
+                onPickCoverClick = openCoverPicker,
+                enabled = !isUploadingCover
+            )
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            TripCardPlaceholderSection()
+            TripCardPlaceholderSection(enabled = isOrganizer)
         }
 
         Column(
@@ -558,7 +610,7 @@ fun EditTripScreen(
                     )
                 } else {
                     Text(
-                        text = if (isOrganizer) "Удалить поездку" else "Выйти из поездки",
+                        text = if (isOrganizer) "Удалить поездку" else "Покинуть поездку",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -673,6 +725,7 @@ fun EditTripScreen(
 
 @Composable
 private fun EditInputContainer(
+    enabled: Boolean = true,
     isError: Boolean = false,
     onClick: () -> Unit,
     content: @Composable () -> Unit
@@ -681,6 +734,7 @@ private fun EditInputContainer(
         modifier = Modifier
             .fillMaxWidth()
             .height(58.dp)
+            .alpha(if (enabled) 1f else 0.6f)
             .clip(RoundedCornerShape(18.dp))
             .background(TLightGray)
             .border(
@@ -689,6 +743,7 @@ private fun EditInputContainer(
                 shape = RoundedCornerShape(18.dp)
             )
             .clickable(
+                enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick
@@ -702,6 +757,7 @@ private fun EditInputContainer(
 
 @Composable
 private fun EditPickerContainer(
+    enabled: Boolean = true,
     isError: Boolean = false,
     onClick: () -> Unit,
     content: @Composable () -> Unit
@@ -710,6 +766,7 @@ private fun EditPickerContainer(
         modifier = Modifier
             .fillMaxWidth()
             .height(58.dp)
+            .alpha(if (enabled) 1f else 0.6f)
             .clip(RoundedCornerShape(18.dp))
             .background(TLightGray)
             .border(
@@ -718,6 +775,7 @@ private fun EditPickerContainer(
                 shape = RoundedCornerShape(18.dp)
             )
             .clickable(
+                enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick

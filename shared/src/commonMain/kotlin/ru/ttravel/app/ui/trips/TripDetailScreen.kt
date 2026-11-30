@@ -189,6 +189,10 @@ fun TripDetailScreen(
     val organizerId = remember(members, trip.createdBy) {
         members.firstOrNull { it.systemRole == "organizer" }?.userId ?: trip.createdBy
     }
+    val isOrganizer = remember(members, trip.createdBy, currentUserId, organizerId) {
+        val myMember = members.firstOrNull { it.userId == currentUserId }
+        (myMember?.systemRole == "organizer") || (organizerId == currentUserId)
+    }
 
     val organizerName = usersById[organizerId]?.name
         ?: if (organizerId == currentUserId) "Вы" else "Организатор"

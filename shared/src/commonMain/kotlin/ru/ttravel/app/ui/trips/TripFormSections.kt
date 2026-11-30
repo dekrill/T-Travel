@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -85,7 +86,9 @@ fun TripFriendsSection(
         Spacer(modifier = Modifier.height(12.dp))
 
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (canEditMembers) 1f else 0.6f),
             shape = RoundedCornerShape(24.dp),
             color = TWhite,
             shadowElevation = 4.dp
@@ -107,13 +110,13 @@ fun TripFriendsSection(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .clickable(onClick = onCopyInviteLinkClick),
+                            .clickable(enabled = canEditMembers, onClick = onCopyInviteLinkClick),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             painter = painterResource(Res.drawable.ic_link),
                             contentDescription = "Скопировать ссылку",
-                            tint = TBlack,
+                            tint = if (canEditMembers) TBlack else TSecondaryText,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -124,13 +127,13 @@ fun TripFriendsSection(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .clickable(onClick = onScanQrClick),
+                            .clickable(enabled = canEditMembers, onClick = onScanQrClick),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             painter = painterResource(Res.drawable.ic_qr_scan),
                             contentDescription = "QR-код",
-                            tint = TBlack,
+                            tint = if (canEditMembers) TBlack else TSecondaryText,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -215,6 +218,7 @@ fun TripFriendsSection(
  */
 @Composable
 fun TripCardPlaceholderSection(
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -226,7 +230,9 @@ fun TripCardPlaceholderSection(
         Spacer(modifier = Modifier.height(12.dp))
 
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.6f),
             shape = RoundedCornerShape(24.dp),
             color = TWhite,
             shadowElevation = 4.dp
@@ -287,6 +293,7 @@ fun TripCoverPickerSection(
     coverUrl: String?,
     localPreviewBytes: ByteArray?,
     onPickCoverClick: () -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val hasCover = !coverUrl.isNullOrBlank() || localPreviewBytes != null
@@ -303,8 +310,9 @@ fun TripCoverPickerSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(120.dp)
+                .alpha(if (enabled) 1f else 0.6f)
                 .clip(RoundedCornerShape(22.dp))
-                .clickable(onClick = onPickCoverClick),
+                .clickable(enabled = enabled, onClick = onPickCoverClick),
             shape = RoundedCornerShape(22.dp),
             color = TLightGray
         ) {
@@ -326,7 +334,11 @@ fun TripCoverPickerSection(
                     Icon(
                         painter = painterResource(Res.drawable.ic_gallery),
                         contentDescription = "Выбрать фото",
-                        tint = if (hasCover) Color.White else TBlack,
+                        tint = when {
+                            hasCover -> Color.White
+                            enabled -> TBlack
+                            else -> TSecondaryText
+                        },
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -334,7 +346,11 @@ fun TripCoverPickerSection(
                         text = if (hasCover) "Нажмите, чтобы сменить фото" else "Выбрать фото из галереи",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (hasCover) Color.White else TBlack
+                        color = when {
+                            hasCover -> Color.White
+                            enabled -> TBlack
+                            else -> TSecondaryText
+                        }
                     )
                 }
             }
