@@ -59,6 +59,7 @@ fun App() {
     var tripPeriodDisplay by remember { mutableStateOf("") }
     var tripStartDate by remember { mutableStateOf("") }
     var tripEndDate by remember { mutableStateOf("") }
+    var tripCoverBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     // Выбранная поездка и черновик её редактирования
     var selectedTrip by remember { mutableStateOf<TripDto?>(null) }
@@ -68,6 +69,7 @@ fun App() {
     var editPeriodDisplay by remember { mutableStateOf("") }
     var editStartDate by remember { mutableStateOf("") }
     var editEndDate by remember { mutableStateOf("") }
+    var editCoverBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     val friends = remember { mutableStateListOf<FriendItem>() }
     val repository = remember { TTravelRepository() }
@@ -159,6 +161,8 @@ fun App() {
                 selectedPeriodDisplay = tripPeriodDisplay,
                 startDate = tripStartDate,
                 endDate = tripEndDate,
+                coverBytes = tripCoverBytes,
+                onCoverBytesChange = { tripCoverBytes = it },
                 onBackClick = { currentRoute = AppRoute.HOME },
                 onOpenCountryPicker = {
                     pickerReturnRoute = AppRoute.CREATE_TRIP
@@ -168,6 +172,10 @@ fun App() {
                     pickerReturnRoute = AppRoute.CREATE_TRIP
                     currentRoute = AppRoute.SELECT_DATES
                 },
+                onScanQrClick = {
+                    previousRoute = AppRoute.CREATE_TRIP
+                    currentRoute = AppRoute.QR_SCANNER
+                },
                 onTripCreated = {
                     tripTitle = ""
                     tripBudgetText = ""
@@ -175,6 +183,7 @@ fun App() {
                     tripPeriodDisplay = ""
                     tripStartDate = ""
                     tripEndDate = ""
+                    tripCoverBytes = null
                     tripsRefreshKey++
                     selectedHomeTab = 1
                     currentRoute = AppRoute.HOME
@@ -194,6 +203,11 @@ fun App() {
                             selectedHomeTab = 1
                             currentRoute = AppRoute.HOME
                         },
+                        onTripUpdated = { updated ->
+                            selectedTrip = updated
+                            tripsRefreshKey++
+                            tripDetailRefreshKey++
+                        },
                         onEditTripClick = {
                             editTitle = activeTrip.title
                             editBudgetText = activeTrip.budgetKopecks?.let { (it / 100L).toString() } ?: ""
@@ -212,6 +226,7 @@ fun App() {
                             } else {
                                 "${activeTrip.startDate} – ${activeTrip.endDate}"
                             }
+                            editCoverBytes = null
                             currentRoute = AppRoute.EDIT_TRIP
                         },
                         onSelectBottomTab = { tab ->
@@ -223,7 +238,7 @@ fun App() {
             }
 
             AppRoute.EDIT_TRIP -> EditTripScreen(
-                tripId = selectedTrip?.id,
+                trip = selectedTrip,
                 repository = repository,
                 title = editTitle,
                 onTitleChange = { editTitle = it },
@@ -233,7 +248,12 @@ fun App() {
                 selectedPeriodDisplay = editPeriodDisplay,
                 startDate = editStartDate,
                 endDate = editEndDate,
-                onBackClick = { currentRoute = AppRoute.TRIP_DETAIL },
+                coverBytes = editCoverBytes,
+                onCoverBytesChange = { editCoverBytes = it },
+                onBackClick = {
+                    editCoverBytes = null
+                    currentRoute = AppRoute.TRIP_DETAIL
+                },
                 onOpenCountryPicker = {
                     pickerReturnRoute = AppRoute.EDIT_TRIP
                     currentRoute = AppRoute.SELECT_COUNTRY
@@ -242,11 +262,23 @@ fun App() {
                     pickerReturnRoute = AppRoute.EDIT_TRIP
                     currentRoute = AppRoute.SELECT_DATES
                 },
+                onScanQrClick = {
+                    previousRoute = AppRoute.EDIT_TRIP
+                    currentRoute = AppRoute.QR_SCANNER
+                },
                 onTripSaved = { updatedTrip ->
+                    editCoverBytes = null
                     selectedTrip = updatedTrip
                     tripsRefreshKey++
                     tripDetailRefreshKey++
                     currentRoute = AppRoute.TRIP_DETAIL
+                },
+                onTripDeletedOrLeft = {
+                    editCoverBytes = null
+                    selectedTrip = null
+                    tripsRefreshKey++
+                    selectedHomeTab = 1
+                    currentRoute = AppRoute.HOME
                 }
             )
 
@@ -313,7 +345,11 @@ fun App() {
                             )
                         }
                     }
-                    currentRoute = AppRoute.HOME
+                    currentRoute = if (previousRoute == AppRoute.CREATE_TRIP || previousRoute == AppRoute.EDIT_TRIP) {
+                        previousRoute
+                    } else {
+                        AppRoute.HOME
+                    }
                 }
             )
         }

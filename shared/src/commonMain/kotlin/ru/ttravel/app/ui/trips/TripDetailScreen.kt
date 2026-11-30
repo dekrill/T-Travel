@@ -68,6 +68,8 @@ import ru.ttravel.app.theme.TRedSoft
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TWhite
 import ru.ttravel.app.ui.components.formatRubles
+import ru.ttravel.app.ui.media.TripCoverBackground
+import ru.ttravel.app.ui.media.rememberGalleryImagePicker
 import ttravel.shared.generated.resources.Res
 import ttravel.shared.generated.resources.ic_gallery
 import ttravel.shared.generated.resources.ic_settings
@@ -84,6 +86,7 @@ fun TripDetailScreen(
     refreshKey: Int = 0,
     onBackClick: () -> Unit,
     onEditTripClick: () -> Unit,
+    onTripUpdated: (TripDto) -> Unit = {},
     onSelectBottomTab: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -91,6 +94,8 @@ fun TripDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var isLoading by remember { mutableStateOf(true) }
+    var isUploadingCover by remember { mutableStateOf(false) }
+    var localCoverPreviewBytes by remember(trip.id, trip.coverUrl) { mutableStateOf<ByteArray?>(null) }
     var members by remember { mutableStateOf<List<TripMemberDto>>(emptyList()) }
     var usersById by remember { mutableStateOf<Map<String, UserProfileDto>>(emptyMap()) }
     var expenses by remember { mutableStateOf<List<ExpenseDto>>(emptyList()) }
@@ -101,6 +106,42 @@ fun TripDetailScreen(
     var isRequestingDebts by remember { mutableStateOf(false) }
 
     val currentUserId = repository.currentUserId()
+
+    val openCoverPicker = rememberGalleryImagePicker { imageBytes ->
+        val tripId = trip.id
+        if (tripId.isNullOrBlank()) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Сначала сохраните поездку в базе")
+            }
+            return@rememberGalleryImagePicker
+        }
+        localCoverPreviewBytes = imageBytes
+        isUploadingCover = true
+        coroutineScope.launch {
+            val uploadResult = repository.uploadTripCover(tripId, imageBytes)
+            uploadResult.onSuccess { publicUrl ->
+                repository.updateTripCover(tripId, publicUrl).onSuccess { updatedTrip ->
+                    isUploadingCover = false
+                    onTripUpdated(updatedTrip)
+                    snackbarHostState.showSnackbar("Обложка поездки обновлена")
+                }.onFailure { err ->
+                    isUploadingCover = false
+                    localCoverPreviewBytes = null
+                    snackbarHostState.showSnackbar(
+                        err.message?.lineSequence()?.firstOrNull()?.take(120)
+                            ?: "Не удалось сохранить обложку"
+                    )
+                }
+            }.onFailure { err ->
+                isUploadingCover = false
+                localCoverPreviewBytes = null
+                snackbarHostState.showSnackbar(
+                    err.message?.lineSequence()?.firstOrNull()?.take(120)
+                        ?: "Не удалось загрузить фото (проверьте бакет trip-covers)"
+                )
+            }
+        }
+    }
 
     LaunchedEffect(trip.id, refreshKey) {
         val tripId = trip.id
@@ -205,111 +246,128 @@ fun TripDetailScreen(
                     .verticalScroll(rememberScrollState())
             ) {
                 // Верхняя шапка поездки с закруглённым нижним краем и тенью
+                val hasCover = !trip.coverUrl.isNullOrBlank() || localCoverPreviewBytes != null
+                val headerContentColor = if (hasCover) TWhite else TBlack
+                val headerArrowColor = if (hasCover) TWhite else HeaderPurple
+
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
                     color = TWhite,
                     shadowElevation = 6.dp
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 20.dp)
-                            .padding(top = 10.dp, bottom = 12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .clickable { onBackClick() },
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Text(
-                                text = "←",
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = HeaderPurple
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (hasCover) {
+                            TripCoverBackground(
+                                coverUrl = trip.coverUrl,
+                                localPreviewBytes = localCoverPreviewBytes,
+                                modifier = Modifier.matchParentSize()
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = trip.title,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TBlack,
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onEditTripClick() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.ic_settings),
-                                    contentDescription = "Настройки поездки",
-                                    tint = TBlack,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(6.dp))
-
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        val receiptCount = expenses.count { !it.receiptUrl.isNullOrBlank() }
-                                        coroutineScope.launch {
-                                            val msg = if (receiptCount > 0) {
-                                                "Прикреплено чеков: $receiptCount"
-                                            } else {
-                                                "Фото и чеки поездки пока не добавлены"
-                                            }
-                                            snackbarHostState.showSnackbar(msg)
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.ic_gallery),
-                                    contentDescription = "Фотографии поездки",
-                                    tint = TBlack,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        TripMetaLine("Время путешествия: $durationText")
-                        Spacer(modifier = Modifier.height(4.dp))
-                        TripMetaLine("Организатор: $organizerName")
-                        Spacer(modifier = Modifier.height(4.dp))
-                        TripMetaLine("Карта путешествия: $cardDisplay")
-                        Spacer(modifier = Modifier.height(4.dp))
-                        TripMetaLine("Группа: $groupNames")
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Box(
+                        Column(
                             modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .width(34.dp)
-                                .height(3.5.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0xFF3A3A3C))
-                        )
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 10.dp, bottom = 12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onBackClick() },
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = "←",
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = headerArrowColor
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = trip.title,
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = headerContentColor,
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onEditTripClick() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_settings),
+                                        contentDescription = "Настройки поездки",
+                                        tint = headerContentColor,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(6.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable(enabled = !isUploadingCover) {
+                                            openCoverPicker()
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isUploadingCover) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = headerContentColor,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_gallery),
+                                            contentDescription = "Выбрать обложку поездки",
+                                            tint = headerContentColor,
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            TripMetaLine("Время путешествия: $durationText", color = headerContentColor)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            TripMetaLine("Организатор: $organizerName", color = headerContentColor)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            TripMetaLine("Карта путешествия: $cardDisplay", color = headerContentColor)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            TripMetaLine("Группа: $groupNames", color = headerContentColor)
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .width(34.dp)
+                                    .height(3.5.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (hasCover) Color.White.copy(alpha = 0.75f)
+                                        else Color(0xFF3A3A3C)
+                                    )
+                            )
+                        }
                     }
                 }
 
@@ -547,12 +605,12 @@ fun TripDetailScreen(
 }
 
 @Composable
-private fun TripMetaLine(text: String) {
+private fun TripMetaLine(text: String, color: Color = TBlack) {
     Text(
         text = text,
         fontSize = 14.sp,
         lineHeight = 19.sp,
-        color = TBlack
+        color = color
     )
 }
 

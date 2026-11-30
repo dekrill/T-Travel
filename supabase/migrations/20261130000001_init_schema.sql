@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS public.trips (
   budget_kopecks bigint CHECK (budget_kopecks IS NULL OR budget_kopecks >= 0),
   status text NOT NULL DEFAULT 'planned'
     CHECK (status IN ('planned', 'active', 'completed')),
+  cover_url text,
   payment_card_id uuid REFERENCES public.cards(id) ON DELETE SET NULL,
   invite_code text NOT NULL UNIQUE DEFAULT public.generate_short_code(6),
   created_by uuid NOT NULL REFERENCES public.users(id),

@@ -23,6 +23,7 @@ import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.*
 import ru.ttravel.app.ui.components.TPrimaryButton
 import ru.ttravel.app.ui.components.TSearchField
+import ru.ttravel.app.ui.media.TripCoverBackground
 
 data class TripUiModel(
     val id: String,
@@ -120,26 +121,22 @@ fun TripsScreen(
         isLoading = true
         if (repository.isBackendConfigured) {
             repository.fetchTrips().onSuccess { fetched ->
-                if (fetched.isNotEmpty()) {
-                    tripsList = fetched.map { dto ->
-                        val durationDays = calculateDays(dto.startDate, dto.endDate)
-                        val year = dto.startDate.take(4)
-                        val header = if (dto.status == "active" || dto.status == "planned") {
-                            "Запланирована на $year год"
-                        } else {
-                            "$year год"
-                        }
-                        TripUiModel(
-                            id = dto.id ?: dto.title,
-                            title = dto.title,
-                            sectionHeader = header,
-                            roleText = "Моя роль: Организатор",
-                            durationText = "Время путешествия: $durationDays",
-                            originalDto = dto
-                        )
+                tripsList = fetched.map { dto ->
+                    val durationDays = calculateDays(dto.startDate, dto.endDate)
+                    val year = dto.startDate.take(4)
+                    val header = if (dto.status == "active" || dto.status == "planned") {
+                        "Запланирована на $year год"
+                    } else {
+                        "$year год"
                     }
-                } else {
-                    tripsList = FallbackTrips
+                    TripUiModel(
+                        id = dto.id ?: dto.title,
+                        title = dto.title,
+                        sectionHeader = header,
+                        roleText = "Моя роль: Организатор",
+                        durationText = "Время путешествия: $durationDays",
+                        originalDto = dto
+                    )
                 }
             }.onFailure {
                 tripsList = FallbackTrips
@@ -273,6 +270,12 @@ private fun TripCardFigma(
     item: TripUiModel,
     onClick: () -> Unit
 ) {
+    val coverUrl = item.originalDto.coverUrl
+    val hasCover = !coverUrl.isNullOrBlank()
+    val titleColor = if (hasCover) Color.White else Color(0xFF303030)
+    val metaColor = if (hasCover) Color.White.copy(alpha = 0.9f) else Color(0xFF6B7280)
+    val chevronColor = if (hasCover) Color.White else Color(0xFF9CA3AF)
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -282,50 +285,59 @@ private fun TripCardFigma(
         shape = RoundedCornerShape(26.dp),
         color = Color(0xFFF2F3F5)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 18.dp)
-        ) {
-            Column(
-                modifier = Modifier.align(Alignment.TopStart)
-            ) {
-                Text(
-                    text = item.title,
-                    fontSize = 30.sp,
-                    lineHeight = 35.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF303030)
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = item.roleText,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = Color(0xFF6B7280)
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = item.durationText,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = Color(0xFF6B7280)
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (hasCover) {
+                TripCoverBackground(
+                    coverUrl = coverUrl,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
 
-            Text(
-                text = "›",
-                fontSize = 28.sp,
-                color = Color(0xFF9CA3AF),
-                fontWeight = FontWeight.Light,
+            Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp)
-            )
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 18.dp)
+            ) {
+                Column(
+                    modifier = Modifier.align(Alignment.TopStart)
+                ) {
+                    Text(
+                        text = item.title,
+                        fontSize = 30.sp,
+                        lineHeight = 35.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = titleColor
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = item.roleText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = metaColor
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = item.durationText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = metaColor
+                    )
+                }
+
+                Text(
+                    text = "›",
+                    fontSize = 28.sp,
+                    color = chevronColor,
+                    fontWeight = FontWeight.Light,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp)
+                )
+            }
         }
     }
 }
