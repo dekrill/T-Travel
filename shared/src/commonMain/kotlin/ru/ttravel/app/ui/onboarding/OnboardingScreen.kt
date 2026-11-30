@@ -149,7 +149,9 @@ private fun OnboardingBottomBar(
             Text(
                 text = "Интересно",
                 fontSize = 17.sp,
-                fontWeight = FontWeight.Light
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.sp
             )
         }
 
