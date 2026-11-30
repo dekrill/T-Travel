@@ -140,6 +140,94 @@ class TTravelRepository(
             .decodeSingle<TripDto>()
     }
 
+    suspend fun updateTrip(
+        tripId: String,
+        title: String,
+        countryCode: String,
+        startDate: String,
+        endDate: String,
+        budgetKopecks: Long?,
+        coverUrl: String? = null
+    ): Result<TripDto> = runCatching {
+        val rows = client.postgrest.from("trips").update(
+            {
+                set("title", title)
+                set("country_code", countryCode)
+                set("start_date", startDate)
+                set("end_date", endDate)
+                set("budget_kopecks", budgetKopecks)
+                if (coverUrl != null) {
+                    set("cover_url", coverUrl)
+                }
+            }
+        ) {
+            filter { eq("id", tripId) }
+            select()
+        }.decodeList<TripDto>()
+
+        val updated = rows.firstOrNull()
+            ?: error("Поездка не обновлена (нет прав организатора или миграция RLS не применена)")
+
+        val cached = offlineStore.getCachedTrips().map {
+            if (it.id == tripId) updated else it
+        }
+        offlineStore.cacheTrips(cached)
+        updated
+    }
+
+    suspend fun uploadTripCover(tripId: String, imageBytes: ByteArray): Result<String> = runCatching {
+        val uniqueSuffix = kotlin.random.Random.nextInt(100000, 999999)
+        val path = "$tripId/cover_$uniqueSuffix.jpg"
+        val bucket = client.storage.from("trip-covers")
+        bucket.upload(path, imageBytes) { upsert = true }
+        bucket.publicUrl(path)
+    }
+
+    suspend fun updateTripCover(tripId: String, coverUrl: String?): Result<TripDto> = runCatching {
+        val rpcRows = runCatching {
+            client.postgrest.rpc(
+                function = "update_trip_cover",
+                parameters = buildJsonObject {
+                    put("p_trip_id", tripId)
+                    put("p_cover_url", coverUrl)
+                }
+            ).decodeList<TripDto>()
+        }.getOrNull()
+
+        val rows = rpcRows ?: client.postgrest.from("trips").update(
+            {
+                set("cover_url", coverUrl)
+            }
+        ) {
+            filter { eq("id", tripId) }
+            select()
+        }.decodeList<TripDto>()
+
+        val updated = rows.firstOrNull()
+            ?: error("Не удалось обновить обложку поездки")
+
+        val cached = offlineStore.getCachedTrips().map {
+            if (it.id == tripId) updated else it
+        }
+        offlineStore.cacheTrips(cached)
+        updated
+    }
+
+    suspend fun fetchUsersByIds(userIds: List<String>): Result<List<UserProfileDto>> = runCatching {
+        val unique = userIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return@runCatching emptyList()
+        client.postgrest.from("users")
+            .select { filter { isIn("id", unique) } }
+            .decodeList<UserProfileDto>()
+    }
+
+    suspend fun fetchCardById(cardId: String): Result<CardDto?> = runCatching {
+        client.postgrest.from("cards")
+            .select { filter { eq("id", cardId) } }
+            .decodeList<CardDto>()
+            .firstOrNull()
+    }
+
     suspend fun addMembersToTrip(tripId: String, userIds: List<String>): Result<Unit> = runCatching {
         val uniqueIds = userIds.distinct().filter { it.isNotBlank() }
         if (uniqueIds.isEmpty()) return@runCatching
@@ -154,6 +242,37 @@ class TTravelRepository(
         client.postgrest.from("trip_members").upsert(rows) {
             onConflict = "trip_id,user_id"
         }
+    }
+
+    suspend fun removeMembersFromTrip(tripId: String, userIds: List<String>): Result<Unit> = runCatching {
+        val uniqueIds = userIds.distinct().filter { it.isNotBlank() }
+        if (uniqueIds.isEmpty()) return@runCatching
+        client.postgrest.from("trip_members").delete {
+            filter {
+                eq("trip_id", tripId)
+                isIn("user_id", uniqueIds)
+            }
+        }
+    }
+
+    suspend fun deleteTrip(tripId: String): Result<Unit> = runCatching {
+        client.postgrest.from("trips").delete {
+            filter { eq("id", tripId) }
+        }
+        val cached = offlineStore.getCachedTrips().filterNot { it.id == tripId }
+        offlineStore.cacheTrips(cached)
+    }
+
+    suspend fun leaveTrip(tripId: String): Result<Unit> = runCatching {
+        val uid = checkNotNull(currentUserId()) { "Not signed in" }
+        client.postgrest.from("trip_members").delete {
+            filter {
+                eq("trip_id", tripId)
+                eq("user_id", uid)
+            }
+        }
+        val cached = offlineStore.getCachedTrips().filterNot { it.id == tripId }
+        offlineStore.cacheTrips(cached)
     }
 
     suspend fun joinTripByCode(inviteCode: String): Result<String> = runCatching {

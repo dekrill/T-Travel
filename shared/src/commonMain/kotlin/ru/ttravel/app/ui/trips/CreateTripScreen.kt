@@ -31,7 +31,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,8 +47,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -67,6 +68,7 @@ import ru.ttravel.app.theme.TLightGray
 import ru.ttravel.app.theme.TRed
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TYellow
+import ru.ttravel.app.ui.media.rememberGalleryImagePicker
 
 @Composable
 fun CreateTripScreen(
@@ -79,16 +81,21 @@ fun CreateTripScreen(
     selectedPeriodDisplay: String,
     startDate: String,
     endDate: String,
+    coverBytes: ByteArray? = null,
+    onCoverBytesChange: (ByteArray?) -> Unit = {},
     onBackClick: () -> Unit,
     onOpenCountryPicker: () -> Unit,
     onOpenDatesPicker: () -> Unit,
+    onScanQrClick: () -> Unit = {},
     onTripCreated: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val clipboardManager = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val openCoverPicker = rememberGalleryImagePicker { bytes -> onCoverBytesChange(bytes) }
 
     val titleFocusRequester = remember { FocusRequester() }
     val budgetFocusRequester = remember { FocusRequester() }
@@ -390,88 +397,44 @@ fun CreateTripScreen(
                 FieldErrorText("Укажите бюджет больше 0 ₽")
             }
 
-            if (availableFriends.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(24.dp))
-                StepHeader(
-                    stepNumber = "5. Пригласите друзей",
-                    description = "Соберите компанию в одной группе и распределите роли"
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = TLightGray
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Мои друзья",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TBlack
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        availableFriends.forEach { friend ->
-                            val isSelected = selectedFriendIds.contains(friend.id)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        if (isSelected) {
-                                            selectedFriendIds.remove(friend.id)
-                                        } else {
-                                            selectedFriendIds.add(friend.id)
-                                        }
-                                    }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFE2E4E8)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = friend.name.take(1).uppercase(),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        color = TBlack
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = friend.name,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = TBlack
-                                    )
-                                    Text(
-                                        text = if (isSelected) "Включён в поездку" else "Нажмите, чтобы добавить",
-                                        fontSize = 13.sp,
-                                        color = if (isSelected) Color(0xFF2E7D32) else TSecondaryText
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isSelected) TBlack else Color.White),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Text(text = "✓", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(24.dp))
 
-            Spacer(modifier = Modifier.height(16.dp))
+            TripFriendsSection(
+                friends = availableFriends,
+                selectedFriendIds = selectedFriendIds,
+                canEditMembers = true,
+                onToggleFriend = { friendId ->
+                    if (selectedFriendIds.contains(friendId)) {
+                        selectedFriendIds.remove(friendId)
+                    } else {
+                        selectedFriendIds.add(friendId)
+                    }
+                },
+                onCopyInviteLinkClick = {
+                    val uid = repository.currentUserId().orEmpty()
+                    if (uid.isNotBlank()) {
+                        clipboardManager.setText(AnnotatedString(uid))
+                    }
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Ссылка для приглашения будет доступна после создания поездки")
+                    }
+                },
+                onScanQrClick = onScanQrClick
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            TripCoverPickerSection(
+                coverUrl = null,
+                localPreviewBytes = coverBytes,
+                onPickCoverClick = openCoverPicker
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            TripCardPlaceholderSection()
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
 
         Column(
@@ -522,6 +485,11 @@ fun CreateTripScreen(
                             val tripId = createdTrip.id
                             if (tripId != null && selectedFriendIds.isNotEmpty()) {
                                 repository.addMembersToTrip(tripId, selectedFriendIds.toList())
+                            }
+                            if (tripId != null && coverBytes != null) {
+                                repository.uploadTripCover(tripId, coverBytes).onSuccess { url ->
+                                    repository.updateTripCover(tripId, url)
+                                }
                             }
                             isSubmitting = false
                             onTripCreated()

@@ -52,6 +52,7 @@ data class TripDto(
     @SerialName("end_date") val endDate: String,
     @SerialName("budget_kopecks") val budgetKopecks: Long? = null,
     val status: String = "planned",
+    @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("payment_card_id") val paymentCardId: String? = null,
     @SerialName("invite_code") val inviteCode: String? = null,
     @SerialName("created_by") val createdBy: String,
