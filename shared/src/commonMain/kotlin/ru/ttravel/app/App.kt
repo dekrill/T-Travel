@@ -110,9 +110,17 @@ fun App() {
                         coroutineScope.launch {
                             repository.fetchCards().onSuccess { remoteCards ->
                                 cards.clear()
-                                cards.addAll(remoteCards)
+                                if (remoteCards.isNotEmpty()) {
+                                    cards.addAll(remoteCards)
+                                } else {
+                                    cards.addAll(demoCards())
+                                }
+                            }.onFailure {
+                                if (cards.isEmpty()) cards.addAll(demoCards())
                             }
                         }
+                    } else if (cards.isEmpty()) {
+                        cards.addAll(demoCards())
                     }
                     currentRoute = AppRoute.SELECT_CARD
                 }
@@ -167,3 +175,30 @@ fun App() {
         }
     }
 }
+
+private fun demoCards(): List<CardDto> = listOf(
+    CardDto(
+        id = "demo-1",
+        userId = "demo",
+        title = "Black",
+        last4 = "2846",
+        cardStyle = "black",
+        balanceKopecks = 0L
+    ),
+    CardDto(
+        id = "demo-2",
+        userId = "demo",
+        title = "Дебетовая карта",
+        last4 = "2373",
+        cardStyle = "debit",
+        balanceKopecks = 12036L
+    ),
+    CardDto(
+        id = "demo-3",
+        userId = "demo",
+        title = "Деньги",
+        last4 = "9701",
+        cardStyle = "money",
+        balanceKopecks = 12036L
+    )
+)

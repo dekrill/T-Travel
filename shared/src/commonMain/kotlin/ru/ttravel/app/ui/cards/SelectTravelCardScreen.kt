@@ -1,6 +1,5 @@
 package ru.ttravel.app.ui.cards
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,8 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
@@ -59,6 +56,9 @@ import ru.ttravel.app.ui.components.TBackTopBar
 import ru.ttravel.app.ui.components.TPrimaryButton
 import ru.ttravel.app.ui.components.formatRubles
 import ttravel.shared.generated.resources.Res
+import ttravel.shared.generated.resources.card_black
+import ttravel.shared.generated.resources.card_debit
+import ttravel.shared.generated.resources.card_money
 import ttravel.shared.generated.resources.ic_t_shield
 import ttravel.shared.generated.resources.ic_tab_payments
 import ttravel.shared.generated.resources.ic_tab_trips
@@ -162,7 +162,7 @@ fun SelectTravelCardScreen(
                     } else {
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             cards.forEach { card ->
                                 val cardKey = card.id ?: card.last4
                                 val isSelected = cardKey == selectedCardId
@@ -250,14 +250,14 @@ private fun BankCardRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isSelected) Color(0xFFF3F4F6) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(vertical = 2.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CardMiniArtwork(
-            cardStyle = card.cardStyle,
-            last4 = card.last4
+            cardStyle = card.cardStyle
         )
 
         Spacer(modifier = Modifier.width(14.dp))
@@ -281,14 +281,14 @@ private fun BankCardRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Радио-индикатор как в макете
+        // Радио-индикатор с комфортным отступом справа
         Box(
             modifier = Modifier
                 .size(22.dp)
                 .clip(CircleShape)
                 .then(
                     if (isSelected) {
-                        Modifier.background(Color(0xFFD6D6DB))
+                        Modifier.background(Color(0xFFC8C8D0))
                     } else {
                         Modifier.border(
                             width = 1.5.dp,
@@ -336,99 +336,34 @@ private fun ConfirmCardButton(
 
 @Composable
 private fun CardMiniArtwork(
-    cardStyle: String,
-    last4: String
+    cardStyle: String
 ) {
-    when (cardStyle.lowercase()) {
-        "black" -> {
-            Box(
-                modifier = Modifier
-                    .size(width = 58.dp, height = 38.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(Color(0xFF141416))
-                    .padding(horizontal = 5.dp, vertical = 4.dp)
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawCircle(
-                        color = Color(0xFFFFDD2D),
-                        radius = 4.dp.toPx(),
-                        center = Offset(size.width * 0.65f, size.height * 0.25f)
-                    )
-                    drawCircle(
-                        color = Color(0xFF34C759),
-                        radius = 3.dp.toPx(),
-                        center = Offset(size.width * 0.85f, size.height * 0.55f)
-                    )
-                    drawCircle(
-                        color = Color(0xFFA44FFE),
-                        radius = 3.dp.toPx(),
-                        center = Offset(size.width * 0.52f, size.height * 0.65f)
-                    )
-                }
-                Text(
-                    text = last4,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TWhite,
-                    modifier = Modifier.align(Alignment.BottomStart)
-                )
-                Text(
-                    text = "МИР",
-                    fontSize = 7.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TWhite,
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                )
-            }
-        }
+    val style = cardStyle.lowercase()
+    val drawableRes = when (style) {
+        "black" -> Res.drawable.card_black
+        "debit", "red" -> Res.drawable.card_debit
+        else -> Res.drawable.card_money
+    }
+    val needsBorder = style != "black" && style != "debit" && style != "red"
 
-        "debit", "red" -> {
-            Box(
-                modifier = Modifier
-                    .size(width = 58.dp, height = 38.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(Color(0xFFE01E5A), Color(0xFF9E113B))
-                        )
-                    )
-                    .padding(horizontal = 5.dp, vertical = 4.dp)
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawCircle(
-                        color = Color(0xFFFFDD2D).copy(alpha = 0.85f),
-                        radius = 5.dp.toPx(),
-                        center = Offset(size.width * 0.82f, size.height * 0.72f)
-                    )
+    Box(
+        modifier = Modifier
+            .size(width = 58.dp, height = 38.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .then(
+                if (needsBorder) {
+                    Modifier.border(0.75.dp, Color(0xFFE6E6EA), RoundedCornerShape(7.dp))
+                } else {
+                    Modifier
                 }
-            }
-        }
-
-        else -> {
-            Box(
-                modifier = Modifier
-                    .size(width = 58.dp, height = 38.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(Color(0xFFFAFAFC))
-                    .border(1.dp, Color(0xFFE6E6EA), RoundedCornerShape(7.dp))
-                    .padding(horizontal = 5.dp, vertical = 4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF4B83F2))
-                        .align(Alignment.TopStart)
-                )
-                Text(
-                    text = "МИР",
-                    fontSize = 7.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TBlack,
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                )
-            }
-        }
+            )
+    ) {
+        Image(
+            painter = painterResource(drawableRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
