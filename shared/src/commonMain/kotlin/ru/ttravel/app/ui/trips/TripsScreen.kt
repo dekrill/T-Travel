@@ -109,13 +109,14 @@ fun TripsScreen(
     repository: TTravelRepository,
     onOrganizeTripClick: () -> Unit,
     onTripClick: (TripDto) -> Unit = {},
+    refreshKey: Int = 0,
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var tripsList by remember { mutableStateOf<List<TripUiModel>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(refreshKey) {
         isLoading = true
         if (repository.isBackendConfigured) {
             repository.fetchTrips().onSuccess { fetched ->

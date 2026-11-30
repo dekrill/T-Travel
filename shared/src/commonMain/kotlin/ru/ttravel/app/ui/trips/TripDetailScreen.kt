@@ -1,0 +1,793 @@
+package ru.ttravel.app.ui.trips
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
+import ru.ttravel.app.data.model.CardDto
+import ru.ttravel.app.data.model.ExpenseDto
+import ru.ttravel.app.data.model.ExpenseSplitDto
+import ru.ttravel.app.data.model.SettlementDto
+import ru.ttravel.app.data.model.TripDto
+import ru.ttravel.app.data.model.TripMemberDto
+import ru.ttravel.app.data.model.UserProfileDto
+import ru.ttravel.app.data.repository.TTravelRepository
+import ru.ttravel.app.domain.DebtCalculator
+import ru.ttravel.app.domain.DebtTransfer
+import ru.ttravel.app.theme.TBlack
+import ru.ttravel.app.theme.TGreen
+import ru.ttravel.app.theme.TLightGray
+import ru.ttravel.app.theme.TPurple
+import ru.ttravel.app.theme.TRed
+import ru.ttravel.app.theme.TRedSoft
+import ru.ttravel.app.theme.TSecondaryText
+import ru.ttravel.app.theme.TWhite
+import ru.ttravel.app.ui.components.formatRubles
+import ttravel.shared.generated.resources.Res
+import ttravel.shared.generated.resources.ic_gallery
+import ttravel.shared.generated.resources.ic_settings
+import ttravel.shared.generated.resources.ic_t_shield
+import ttravel.shared.generated.resources.ic_tab_payments
+import ttravel.shared.generated.resources.ic_tab_trips
+
+private val HeaderPurple = Color(0xFF8A3FFC)
+
+@Composable
+fun TripDetailScreen(
+    trip: TripDto,
+    repository: TTravelRepository,
+    refreshKey: Int = 0,
+    onBackClick: () -> Unit,
+    onEditTripClick: () -> Unit,
+    onSelectBottomTab: (Int) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var isLoading by remember { mutableStateOf(true) }
+    var members by remember { mutableStateOf<List<TripMemberDto>>(emptyList()) }
+    var usersById by remember { mutableStateOf<Map<String, UserProfileDto>>(emptyMap()) }
+    var expenses by remember { mutableStateOf<List<ExpenseDto>>(emptyList()) }
+    var splitsByExpenseId by remember { mutableStateOf<Map<String, List<ExpenseSplitDto>>>(emptyMap()) }
+    var settlements by remember { mutableStateOf<List<SettlementDto>>(emptyList()) }
+    var tripCard by remember { mutableStateOf<CardDto?>(null) }
+    var cardsById by remember { mutableStateOf<Map<String, CardDto>>(emptyMap()) }
+    var isRequestingDebts by remember { mutableStateOf(false) }
+
+    val currentUserId = repository.currentUserId()
+
+    LaunchedEffect(trip.id, refreshKey) {
+        val tripId = trip.id
+        isLoading = true
+        if (repository.isBackendConfigured && !tripId.isNullOrBlank()) {
+            val loadedMembers = repository.fetchTripMembers(tripId).getOrDefault(emptyList())
+            val loadedExpenses = repository.fetchTripExpenses(tripId).getOrDefault(emptyList())
+            val expenseIds = loadedExpenses.mapNotNull { it.id }.filterNot { it.startsWith("pending-") }
+            val loadedSplits = repository.fetchExpenseSplits(expenseIds).getOrDefault(emptyList())
+            val loadedSettlements = repository.fetchSettlements(tripId).getOrDefault(emptyList())
+
+            val userIdsToLoad = buildSet {
+                add(trip.createdBy)
+                loadedMembers.forEach { add(it.userId) }
+                loadedExpenses.forEach { add(it.paidByUserId) }
+                loadedSplits.forEach { add(it.userId) }
+                loadedSettlements.forEach {
+                    add(it.fromUserId)
+                    add(it.toUserId)
+                }
+            }.toList()
+
+            val loadedUsers = repository.fetchUsersByIds(userIdsToLoad).getOrDefault(emptyList())
+            val loadedUserCards = repository.fetchCards().getOrDefault(emptyList())
+            val linkedCard = trip.paymentCardId?.let { cardId ->
+                loadedUserCards.firstOrNull { it.id == cardId }
+                    ?: repository.fetchCardById(cardId).getOrNull()
+            }
+
+            members = loadedMembers
+            usersById = loadedUsers.associateBy { it.id }
+            expenses = loadedExpenses
+            splitsByExpenseId = loadedSplits.groupBy { it.expenseId }
+            settlements = loadedSettlements
+            cardsById = loadedUserCards.mapNotNull { c -> c.id?.let { it to c } }.toMap()
+            tripCard = linkedCard
+        }
+        isLoading = false
+    }
+
+    val durationText = remember(trip.startDate, trip.endDate) {
+        formatTripDuration(trip.startDate, trip.endDate)
+    }
+
+    val organizerId = remember(members, trip.createdBy) {
+        members.firstOrNull { it.systemRole == "organizer" }?.userId ?: trip.createdBy
+    }
+
+    val organizerName = usersById[organizerId]?.name
+        ?: if (organizerId == currentUserId) "Вы" else "Организатор"
+
+    val groupNames = remember(members, usersById, organizerId) {
+        val others = members
+            .filter { it.userId != organizerId }
+            .mapNotNull { usersById[it.userId]?.name }
+            .distinct()
+        if (others.isEmpty()) "Пока только вы" else others.joinToString(", ")
+    }
+
+    val cardDisplay = remember(tripCard) {
+        tripCard?.let { "T-bank ${it.title} • ${it.last4}" } ?: "Не привязана"
+    }
+
+    // Статистика из реальных операций БД
+    val mySpentKopecks = remember(expenses, currentUserId) {
+        expenses
+            .filter { it.status != "disputed" && it.paidByUserId == currentUserId }
+            .sumOf { it.totalAmountKopecks }
+    }
+
+    val myTransfersKopecks = remember(settlements, currentUserId) {
+        settlements
+            .filter { it.kind == "transfer" && it.status == "completed" && it.fromUserId == currentUserId }
+            .sumOf { it.amountKopecks }
+    }
+
+    val netBalances = remember(expenses, splitsByExpenseId, settlements) {
+        DebtCalculator.calculateNetBalances(expenses, splitsByExpenseId, settlements)
+    }
+
+    val minimalTransfers: List<DebtTransfer> = remember(netBalances) {
+        DebtCalculator.minimizeTransfers(netBalances)
+    }
+
+    val totalGroupDebtKopecks = remember(minimalTransfers) {
+        minimalTransfers.sumOf { it.amountKopecks }
+    }
+
+    val groupedExpenses = remember(expenses) {
+        expenses.groupBy { formatDayGroupHeader(it.occurredAt) }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(TWhite)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                // Верхняя шапка поездки с закруглённым нижним краем и тенью
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+                    color = TWhite,
+                    shadowElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 10.dp, bottom = 12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .clickable { onBackClick() },
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = "←",
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = HeaderPurple
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = trip.title,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TBlack,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onEditTripClick() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_settings),
+                                    contentDescription = "Настройки поездки",
+                                    tint = TBlack,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        val receiptCount = expenses.count { !it.receiptUrl.isNullOrBlank() }
+                                        coroutineScope.launch {
+                                            val msg = if (receiptCount > 0) {
+                                                "Прикреплено чеков: $receiptCount"
+                                            } else {
+                                                "Фото и чеки поездки пока не добавлены"
+                                            }
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_gallery),
+                                    contentDescription = "Фотографии поездки",
+                                    tint = TBlack,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        TripMetaLine("Время путешествия: $durationText")
+                        Spacer(modifier = Modifier.height(4.dp))
+                        TripMetaLine("Организатор: $organizerName")
+                        Spacer(modifier = Modifier.height(4.dp))
+                        TripMetaLine("Карта путешествия: $cardDisplay")
+                        Spacer(modifier = Modifier.height(4.dp))
+                        TripMetaLine("Группа: $groupNames")
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .width(34.dp)
+                                .height(3.5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF3A3A3C))
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 20.dp, bottom = 24.dp)
+                ) {
+                    Text(
+                        text = "Операции путешествия",
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TBlack
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        StatTile(
+                            amountKopecks = mySpentKopecks,
+                            label = "Мои траты",
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatTile(
+                            amountKopecks = myTransfersKopecks,
+                            label = "Мои переводы",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Карточка «Долг группы»
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = TLightGray
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = formatKopecksWithRuble(totalGroupDebtKopecks),
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TBlack,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Долг группы",
+                                        fontSize = 14.sp,
+                                        color = TSecondaryText
+                                    )
+                                }
+
+                                Text(
+                                    text = if (isRequestingDebts) "Отправка..." else "Запросить",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (minimalTransfers.isNotEmpty()) TSecondaryText else TSecondaryText.copy(alpha = 0.5f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(enabled = minimalTransfers.isNotEmpty() && !isRequestingDebts) {
+                                            val tripId = trip.id ?: return@clickable
+                                            isRequestingDebts = true
+                                            coroutineScope.launch {
+                                                var sent = 0
+                                                for (transfer in minimalTransfers) {
+                                                    repository.createSettlementOfflineFirst(
+                                                        tripId = tripId,
+                                                        fromUserId = transfer.fromUserId,
+                                                        toUserId = transfer.toUserId,
+                                                        amountKopecks = transfer.amountKopecks,
+                                                        kind = "request"
+                                                    ).onSuccess { sent++ }
+                                                }
+                                                isRequestingDebts = false
+                                                snackbarHostState.showSnackbar(
+                                                    if (sent > 0) "Запрос на перевод отправлен ($sent)" else "Не удалось отправить запрос"
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            if (minimalTransfers.isEmpty()) {
+                                Text(
+                                    text = "Все расчёты в группе закрыты",
+                                    fontSize = 14.sp,
+                                    color = TSecondaryText
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    minimalTransfers.forEach { transfer ->
+                                        val debtorName = usersById[transfer.fromUserId]?.name ?: "Участник"
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = debtorName,
+                                                fontSize = 16.sp,
+                                                color = TBlack
+                                            )
+                                            Text(
+                                                text = formatKopecksWithRuble(transfer.amountKopecks, spaceBeforeRuble = false),
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = TBlack,
+                                                style = TextStyle(fontFeatureSettings = "tnum")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    if (isLoading) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = TBlack,
+                                strokeWidth = 2.5.dp
+                            )
+                        }
+                    } else if (expenses.isEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = TLightGray
+                        ) {
+                            Text(
+                                text = "В этой поездке пока нет операций",
+                                fontSize = 15.sp,
+                                color = TSecondaryText,
+                                modifier = Modifier.padding(18.dp)
+                            )
+                        }
+                    } else {
+                        groupedExpenses.forEach { (dayLabel, dayExpenses) ->
+                            Text(
+                                text = dayLabel,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TBlack,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                dayExpenses.forEach { expense ->
+                                    val splits = splitsByExpenseId[expense.id].orEmpty()
+                                    val userDeltaKopecks = computeUserDeltaForExpense(
+                                        expense = expense,
+                                        splits = splits,
+                                        currentUserId = currentUserId
+                                    )
+                                    val paymentLabel = when {
+                                        expense.paymentType == "cash" -> "Наличные"
+                                        expense.cardId != null -> cardsById[expense.cardId]?.title ?: "Карта"
+                                        else -> "Карта"
+                                    }
+
+                                    ExpenseFeedRow(
+                                        expense = expense,
+                                        userDeltaKopecks = userDeltaKopecks,
+                                        paymentLabel = paymentLabel
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    }
+                }
+            }
+
+            // Нижний таб-бар как на макете
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(TWhite)
+                    .navigationBarsPadding()
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                TripDetailBottomTab(
+                    label = "Главная",
+                    iconRes = Res.drawable.ic_t_shield,
+                    selected = false,
+                    isBrandLogo = true,
+                    onClick = { onSelectBottomTab(0) }
+                )
+                TripDetailBottomTab(
+                    label = "Поездки",
+                    iconRes = Res.drawable.ic_tab_trips,
+                    selected = true,
+                    onClick = onBackClick
+                )
+                TripDetailBottomTab(
+                    label = "Платежи",
+                    iconRes = Res.drawable.ic_tab_payments,
+                    selected = false,
+                    onClick = { onSelectBottomTab(2) }
+                )
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+        )
+    }
+}
+
+@Composable
+private fun TripMetaLine(text: String) {
+    Text(
+        text = text,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        color = TBlack
+    )
+}
+
+@Composable
+private fun StatTile(
+    amountKopecks: Long,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = TLightGray
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+            Text(
+                text = formatKopecksWithRuble(amountKopecks),
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = TBlack,
+                style = TextStyle(fontFeatureSettings = "tnum")
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                color = TSecondaryText
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpenseFeedRow(
+    expense: ExpenseDto,
+    userDeltaKopecks: Long,
+    paymentLabel: String
+) {
+    val isDisputed = expense.status == "disputed"
+    val isPending = expense.id?.startsWith("pending-") == true
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isDisputed) {
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TRedSoft)
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                } else {
+                    Modifier
+                }
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(if (isDisputed) TRed.copy(alpha = 0.14f) else TLightGray),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = expense.merchantName.take(2).uppercase(),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isDisputed) TRed else TBlack
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = expense.merchantName,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TBlack
+                )
+                if (isDisputed) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Спорный",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TRed
+                    )
+                } else if (isPending) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Офлайн",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TSecondaryText
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = expense.category,
+                fontSize = 13.sp,
+                color = TSecondaryText
+            )
+        }
+
+        Column(horizontalAlignment = Alignment.End) {
+            val totalStr = formatKopecksWithRuble(expense.totalAmountKopecks, spaceBeforeRuble = false)
+            if (userDeltaKopecks != 0L) {
+                val deltaStr = formatSignedKopecksWithRuble(userDeltaKopecks)
+                val deltaColor = if (userDeltaKopecks > 0L) TGreen else TRed
+                Text(
+                    text = buildAnnotatedString {
+                        append("$totalStr / ")
+                        withStyle(SpanStyle(color = deltaColor, fontWeight = FontWeight.SemiBold)) {
+                            append(deltaStr)
+                        }
+                    },
+                    fontSize = 15.sp,
+                    color = TBlack,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            } else {
+                Text(
+                    text = totalStr,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TBlack,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = paymentLabel,
+                fontSize = 13.sp,
+                color = TSecondaryText
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailBottomTab(
+    label: String,
+    iconRes: DrawableResource,
+    selected: Boolean,
+    isBrandLogo: Boolean = false,
+    onClick: () -> Unit
+) {
+    val color = if (selected) TPurple else TSecondaryText
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (isBrandLogo) {
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                contentScale = ContentScale.Fit,
+                colorFilter = if (selected) null else ColorFilter.tint(TSecondaryText),
+                modifier = Modifier.size(22.dp)
+            )
+        } else {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                tint = color,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = color
+        )
+    }
+}
+
+private fun computeUserDeltaForExpense(
+    expense: ExpenseDto,
+    splits: List<ExpenseSplitDto>,
+    currentUserId: String?
+): Long {
+    if (currentUserId.isNullOrBlank()) return 0L
+    if (expense.paidByUserId == currentUserId) {
+        return -expense.splitAmountKopecks
+    }
+    val mySplit = splits.firstOrNull { it.userId == currentUserId }
+    return mySplit?.shareAmountKopecks ?: 0L
+}
+
+private fun formatTripDuration(startIso: String, endIso: String): String {
+    val start = CalendarDate.parseIsoOrNull(startIso)
+    val end = CalendarDate.parseIsoOrNull(endIso)
+    if (start == null || end == null) return "—"
+    val days = CalendarDate.daysInclusive(start, end)
+    val mod100 = days % 100
+    val mod10 = days % 10
+    val word = when {
+        mod100 in 11..14 -> "дней"
+        mod10 == 1 -> "день"
+        mod10 in 2..4 -> "дня"
+        else -> "дней"
+    }
+    return "$days $word"
+}
+
+private fun formatDayGroupHeader(occurredAt: String?): String {
+    if (occurredAt.isNullOrBlank()) return "Сегодня"
+    val datePart = occurredAt.take(10)
+    val parsed = CalendarDate.parseIsoOrNull(datePart) ?: return "Недавние"
+    return parsed.toDayMonthGenitive(includeYear = false)
+}
+
+private fun formatKopecksWithRuble(kopecks: Long, spaceBeforeRuble: Boolean = true): String {
+    val absVal = kotlin.math.abs(kopecks)
+    val rubles = absVal / 100L
+    val rem = absVal % 100L
+    val sign = if (kopecks < 0) "-" else ""
+    val rubStr = formatRubles(rubles)
+    val numPart = if (rem == 0L) {
+        "$sign$rubStr"
+    } else {
+        "$sign$rubStr,${rem.toString().padStart(2, '0')}"
+    }
+    return if (spaceBeforeRuble) "$numPart ₽" else "${numPart}₽"
+}
+
+private fun formatSignedKopecksWithRuble(kopecks: Long): String {
+    val prefix = if (kopecks > 0L) "+" else ""
+    return prefix + formatKopecksWithRuble(kopecks, spaceBeforeRuble = false)
+}

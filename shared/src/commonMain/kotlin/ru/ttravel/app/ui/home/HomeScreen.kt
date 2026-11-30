@@ -88,6 +88,8 @@ fun HomeScreen(
     repository: TTravelRepository = remember { TTravelRepository() },
     selectedTab: Int = 0,
     onSelectTab: (Int) -> Unit = {},
+    tripsRefreshKey: Int = 0,
+    onTripClick: (ru.ttravel.app.data.model.TripDto) -> Unit = {},
     onOrganizeTripClick: () -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -115,6 +117,8 @@ fun HomeScreen(
                     TripsScreen(
                         repository = repository,
                         onOrganizeTripClick = onOrganizeTripClick,
+                        onTripClick = onTripClick,
+                        refreshKey = tripsRefreshKey,
                         modifier = Modifier.weight(1f)
                     )
                 }
