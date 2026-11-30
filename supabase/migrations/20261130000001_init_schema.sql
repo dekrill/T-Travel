@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS public.trips (
   budget_kopecks bigint CHECK (budget_kopecks IS NULL OR budget_kopecks >= 0),
   status text NOT NULL DEFAULT 'planned'
     CHECK (status IN ('planned', 'active', 'completed')),
+  cover_url text,
   payment_card_id uuid REFERENCES public.cards(id) ON DELETE SET NULL,
   invite_code text NOT NULL UNIQUE DEFAULT public.generate_short_code(6),
   created_by uuid NOT NULL REFERENCES public.users(id),
@@ -607,11 +608,14 @@ CREATE POLICY trips_insert_auth ON public.trips
 
 DROP POLICY IF EXISTS trips_update_organizer ON public.trips;
 CREATE POLICY trips_update_organizer ON public.trips
-  FOR UPDATE TO authenticated USING (public.is_trip_organizer(id)) WITH CHECK (public.is_trip_organizer(id));
+  FOR UPDATE TO authenticated
+  USING (public.is_trip_organizer(id) OR created_by = auth.uid())
+  WITH CHECK (public.is_trip_organizer(id) OR created_by = auth.uid());
 
 DROP POLICY IF EXISTS trips_delete_organizer ON public.trips;
 CREATE POLICY trips_delete_organizer ON public.trips
-  FOR DELETE TO authenticated USING (public.is_trip_organizer(id));
+  FOR DELETE TO authenticated
+  USING (public.is_trip_organizer(id) OR created_by = auth.uid());
 
 -- trip_members
 DROP POLICY IF EXISTS trip_members_select_member ON public.trip_members;
