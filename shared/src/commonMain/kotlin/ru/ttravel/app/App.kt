@@ -40,10 +40,13 @@ fun App() {
     var currentRoute by remember { mutableStateOf(AppRoute.ONBOARDING_WELCOME) }
     var previousRoute by remember { mutableStateOf(AppRoute.ONBOARDING_WELCOME) }
     var selectedAvatar by remember { mutableStateOf(AvatarPreset.MALE) }
+    var selectedHomeTab by remember { mutableStateOf(0) }
+    var tripTitle by remember { mutableStateOf("") }
+    var tripBudgetText by remember { mutableStateOf("") }
     var tripCountry by remember { mutableStateOf<CountryDto?>(null) }
     var tripPeriodDisplay by remember { mutableStateOf("") }
-    var tripStartDate by remember { mutableStateOf("2026-11-30") }
-    var tripEndDate by remember { mutableStateOf("2026-12-14") }
+    var tripStartDate by remember { mutableStateOf("") }
+    var tripEndDate by remember { mutableStateOf("") }
     val friends = remember { mutableStateListOf<FriendItem>() }
     val repository = remember { TTravelRepository() }
     val coroutineScope = rememberCoroutineScope()
@@ -108,6 +111,8 @@ fun App() {
                 avatarPreset = selectedAvatar,
                 friends = friends,
                 repository = repository,
+                selectedTab = selectedHomeTab,
+                onSelectTab = { selectedHomeTab = it },
                 onScanQrClick = {
                     previousRoute = AppRoute.HOME
                     currentRoute = AppRoute.QR_SCANNER
@@ -119,6 +124,10 @@ fun App() {
 
             AppRoute.CREATE_TRIP -> CreateTripScreen(
                 repository = repository,
+                title = tripTitle,
+                onTitleChange = { tripTitle = it },
+                budgetText = tripBudgetText,
+                onBudgetChange = { tripBudgetText = it },
                 selectedCountry = tripCountry,
                 selectedPeriodDisplay = tripPeriodDisplay,
                 startDate = tripStartDate,
@@ -126,7 +135,16 @@ fun App() {
                 onBackClick = { currentRoute = AppRoute.HOME },
                 onOpenCountryPicker = { currentRoute = AppRoute.SELECT_COUNTRY },
                 onOpenDatesPicker = { currentRoute = AppRoute.SELECT_DATES },
-                onTripCreated = { currentRoute = AppRoute.HOME }
+                onTripCreated = {
+                    tripTitle = ""
+                    tripBudgetText = ""
+                    tripCountry = null
+                    tripPeriodDisplay = ""
+                    tripStartDate = ""
+                    tripEndDate = ""
+                    selectedHomeTab = 1
+                    currentRoute = AppRoute.HOME
+                }
             )
 
             AppRoute.SELECT_COUNTRY -> SelectCountryScreen(

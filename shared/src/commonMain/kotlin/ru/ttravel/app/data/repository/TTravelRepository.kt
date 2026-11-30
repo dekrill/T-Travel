@@ -140,6 +140,22 @@ class TTravelRepository(
             .decodeSingle<TripDto>()
     }
 
+    suspend fun addMembersToTrip(tripId: String, userIds: List<String>): Result<Unit> = runCatching {
+        val uniqueIds = userIds.distinct().filter { it.isNotBlank() }
+        if (uniqueIds.isEmpty()) return@runCatching
+        val rows = uniqueIds.map { uid ->
+            TripMemberDto(
+                tripId = tripId,
+                userId = uid,
+                systemRole = "participant",
+                travelRole = "Участник"
+            )
+        }
+        client.postgrest.from("trip_members").upsert(rows) {
+            onConflict = "trip_id,user_id"
+        }
+    }
+
     suspend fun joinTripByCode(inviteCode: String): Result<String> = runCatching {
         client.postgrest.rpc(
             function = "join_trip_by_code",
