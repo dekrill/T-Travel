@@ -1,6 +1,7 @@
 package ru.ttravel.app.ui.trips
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,9 +44,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,12 +64,17 @@ import ru.ttravel.app.data.model.UserProfileDto
 import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.TBlack
 import ru.ttravel.app.theme.TLightGray
+import ru.ttravel.app.theme.TRed
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TYellow
 
 @Composable
 fun CreateTripScreen(
     repository: TTravelRepository,
+    title: String,
+    onTitleChange: (String) -> Unit,
+    budgetText: String,
+    onBudgetChange: (String) -> Unit,
     selectedCountry: CountryDto?,
     selectedPeriodDisplay: String,
     startDate: String,
@@ -77,17 +87,36 @@ fun CreateTripScreen(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var title by remember { mutableStateOf("") }
-    var budgetText by remember { mutableStateOf("") }
+    val titleFocusRequester = remember { FocusRequester() }
+    val budgetFocusRequester = remember { FocusRequester() }
+
     var isSubmitting by remember { mutableStateOf(false) }
+    var validationAttempted by remember { mutableStateOf(false) }
 
     var availableFriends by remember { mutableStateOf<List<UserProfileDto>>(emptyList()) }
     val selectedFriendIds = remember { mutableStateListOf<String>() }
 
     var availableCards by remember { mutableStateOf<List<CardDto>>(emptyList()) }
     var selectedCardId by remember { mutableStateOf<String?>(null) }
+
+    val isTitleValid = title.trim().isNotEmpty()
+    val isCountryValid = selectedCountry != null
+    val isDatesValid = startDate.isNotBlank() && endDate.isNotBlank() && selectedPeriodDisplay.isNotBlank()
+    val parsedBudgetRub = budgetText.toLongOrNull() ?: 0L
+    val isBudgetValid = parsedBudgetRub > 0L
+    val isFormValid = isTitleValid && isCountryValid && isDatesValid && isBudgetValid
+
+    val missingFieldsText = remember(isTitleValid, isCountryValid, isDatesValid, isBudgetValid) {
+        buildList {
+            if (!isTitleValid) add("название")
+            if (!isCountryValid) add("страну")
+            if (!isDatesValid) add("даты")
+            if (!isBudgetValid) add("бюджет")
+        }.joinToString(", ")
+    }
 
     LaunchedEffect(Unit) {
         if (repository.isBackendConfigured) {
@@ -109,13 +138,14 @@ fun CreateTripScreen(
             .background(Color.White)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 100.dp)
+                .padding(bottom = 120.dp)
         ) {
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -161,11 +191,19 @@ fun CreateTripScreen(
                 description = "Чтобы легко находить её среди других путешествий"
             )
             Spacer(modifier = Modifier.height(12.dp))
-            FormInputContainer {
+            FormInputContainer(
+                isError = validationAttempted && !isTitleValid,
+                onClick = {
+                    titleFocusRequester.requestFocus()
+                    keyboardController?.show()
+                }
+            ) {
                 BasicTextField(
                     value = title,
-                    onValueChange = { title = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    onValueChange = onTitleChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(titleFocusRequester),
                     textStyle = TextStyle(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
@@ -174,6 +212,12 @@ fun CreateTripScreen(
                     cursorBrush = SolidColor(TBlack),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = {
+                            budgetFocusRequester.requestFocus()
+                            keyboardController?.show()
+                        }
+                    ),
                     decorationBox = { innerTextField ->
                         if (title.isEmpty()) {
                             Text(
@@ -187,6 +231,9 @@ fun CreateTripScreen(
                     }
                 )
             }
+            if (validationAttempted && !isTitleValid) {
+                FieldErrorText("Введите название поездки")
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -196,8 +243,10 @@ fun CreateTripScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             FormPickerContainer(
+                isError = validationAttempted && !isCountryValid,
                 onClick = {
                     focusManager.clearFocus()
+                    keyboardController?.hide()
                     onOpenCountryPicker()
                 }
             ) {
@@ -229,6 +278,9 @@ fun CreateTripScreen(
                     )
                 }
             }
+            if (validationAttempted && !isCountryValid) {
+                FieldErrorText("Выберите страну из списка")
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -238,8 +290,10 @@ fun CreateTripScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             FormPickerContainer(
+                isError = validationAttempted && !isDatesValid,
                 onClick = {
                     focusManager.clearFocus()
+                    keyboardController?.hide()
                     onOpenDatesPicker()
                 }
             ) {
@@ -262,6 +316,9 @@ fun CreateTripScreen(
                     )
                 }
             }
+            if (validationAttempted && !isDatesValid) {
+                FieldErrorText("Укажите даты начала и окончания поездки")
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -270,7 +327,13 @@ fun CreateTripScreen(
                 description = "Поможем следить за расходами, чтобы отпуск прошёл без сюрпризов"
             )
             Spacer(modifier = Modifier.height(12.dp))
-            FormInputContainer {
+            FormInputContainer(
+                isError = validationAttempted && !isBudgetValid,
+                onClick = {
+                    budgetFocusRequester.requestFocus()
+                    keyboardController?.show()
+                }
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -278,10 +341,12 @@ fun CreateTripScreen(
                     BasicTextField(
                         value = budgetText,
                         onValueChange = { input ->
-                            val digits = input.filter { it.isDigit() }
-                            budgetText = digits
+                            val digits = input.filter { it.isDigit() }.take(10)
+                            onBudgetChange(digits)
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(budgetFocusRequester),
                         textStyle = TextStyle(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
@@ -294,7 +359,10 @@ fun CreateTripScreen(
                             imeAction = ImeAction.Done
                         ),
                         keyboardActions = KeyboardActions(
-                            onDone = { focusManager.clearFocus() }
+                            onDone = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                            }
                         ),
                         decorationBox = { innerTextField ->
                             if (budgetText.isEmpty()) {
@@ -317,6 +385,9 @@ fun CreateTripScreen(
                         )
                     }
                 }
+            }
+            if (validationAttempted && !isBudgetValid) {
+                FieldErrorText("Укажите бюджет больше 0 ₽")
             }
 
             if (availableFriends.isNotEmpty()) {
@@ -403,30 +474,42 @@ fun CreateTripScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        Box(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .background(Color.White.copy(alpha = 0.96f))
+                .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
+            if (!isFormValid) {
+                Text(
+                    text = "Заполните: $missingFieldsText",
+                    fontSize = 12.sp,
+                    color = if (validationAttempted) TRed else TSecondaryText,
+                    modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
+                )
+            }
+
             Button(
                 onClick = {
-                    val finalTitle = title.trim()
-                    if (finalTitle.isEmpty()) {
+                    validationAttempted = true
+                    if (!isFormValid) {
                         coroutineScope.launch {
-                            snackbarHostState.showSnackbar("Введите название поездки")
+                            snackbarHostState.showSnackbar("Заполните: $missingFieldsText")
                         }
                         return@Button
                     }
-                    val countryCode = selectedCountry?.code ?: "RU"
-                    val budgetKopecks = budgetText.toLongOrNull()?.let { it * 100L } ?: 0L
+
+                    val finalTitle = title.trim()
+                    val country = checkNotNull(selectedCountry)
+                    val budgetKopecks = parsedBudgetRub * 100L
 
                     isSubmitting = true
                     coroutineScope.launch {
                         val currentUid = repository.currentUserId() ?: ""
                         val newTrip = TripDto(
                             title = finalTitle,
-                            countryCode = countryCode,
+                            countryCode = country.code,
                             startDate = startDate,
                             endDate = endDate,
                             budgetKopecks = budgetKopecks,
@@ -435,15 +518,20 @@ fun CreateTripScreen(
                             createdBy = currentUid
                         )
                         val result = repository.createTrip(newTrip)
-                        isSubmitting = false
-                        result.onSuccess {
+                        result.onSuccess { createdTrip ->
+                            val tripId = createdTrip.id
+                            if (tripId != null && selectedFriendIds.isNotEmpty()) {
+                                repository.addMembersToTrip(tripId, selectedFriendIds.toList())
+                            }
+                            isSubmitting = false
                             onTripCreated()
                         }.onFailure { err ->
-                            snackbarHostState.showSnackbar(err.message ?: "Не удалось создать поездку")
+                            isSubmitting = false
+                            snackbarHostState.showSnackbar(formatTripCreationError(err))
                         }
                     }
                 },
-                enabled = !isSubmitting,
+                enabled = isFormValid && !isSubmitting,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(60.dp),
@@ -451,7 +539,8 @@ fun CreateTripScreen(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = TYellow,
                     contentColor = TBlack,
-                    disabledContainerColor = TYellow.copy(alpha = 0.5f)
+                    disabledContainerColor = TYellow.copy(alpha = 0.45f),
+                    disabledContentColor = TBlack.copy(alpha = 0.45f)
                 ),
                 contentPadding = PaddingValues(0.dp)
             ) {
@@ -465,8 +554,7 @@ fun CreateTripScreen(
                     Text(
                         text = "Создать",
                         fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TBlack
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -476,6 +564,27 @@ fun CreateTripScreen(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
+    }
+}
+
+@Composable
+private fun FieldErrorText(text: String) {
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        color = TRed,
+        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+    )
+}
+
+private fun formatTripCreationError(error: Throwable): String {
+    val msg = error.message.orEmpty()
+    return when {
+        "trips_country_code_fkey" in msg || "23503" in msg ->
+            "Страна не найдена в базе. Выполните миграцию стран в Supabase."
+        "network" in msg.lowercase() || "unable to resolve host" in msg.lowercase() ->
+            "Нет связи с сервером. Проверьте интернет."
+        else -> msg.lineSequence().firstOrNull()?.take(120) ?: "Не удалось создать поездку"
     }
 }
 
@@ -505,24 +614,7 @@ private fun StepHeader(
 
 @Composable
 private fun FormInputContainer(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(58.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(TLightGray)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun FormPickerContainer(
+    isError: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
@@ -533,6 +625,41 @@ private fun FormPickerContainer(
             .height(58.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(TLightGray)
+            .border(
+                width = 1.5.dp,
+                color = if (isError) TRed else Color.Transparent,
+                shape = RoundedCornerShape(18.dp)
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun FormPickerContainer(
+    isError: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(TLightGray)
+            .border(
+                width = 1.5.dp,
+                color = if (isError) TRed else Color.Transparent,
+                shape = RoundedCornerShape(18.dp)
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

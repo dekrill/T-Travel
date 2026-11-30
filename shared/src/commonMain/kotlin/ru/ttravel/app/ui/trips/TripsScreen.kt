@@ -330,12 +330,16 @@ private fun TripCardFigma(
 }
 
 private fun calculateDays(startDate: String, endDate: String): String {
-    return try {
-        val startParts = startDate.split("-").map { it.toInt() }
-        val endParts = endDate.split("-").map { it.toInt() }
-        val diffDays = (endParts[2] - startParts[2]).coerceAtLeast(1)
-        "$diffDays дней"
-    } catch (_: Exception) {
-        "10 дней"
+    val start = CalendarDate.parseIsoOrNull(startDate) ?: return "10 дней"
+    val end = CalendarDate.parseIsoOrNull(endDate) ?: return "10 дней"
+    val days = CalendarDate.daysInclusive(start, end)
+    val mod100 = days % 100
+    val mod10 = days % 10
+    val word = when {
+        mod100 in 11..14 -> "дней"
+        mod10 == 1 -> "день"
+        mod10 in 2..4 -> "дня"
+        else -> "дней"
     }
+    return "$days $word"
 }

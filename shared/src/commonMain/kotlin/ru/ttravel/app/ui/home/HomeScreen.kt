@@ -86,11 +86,12 @@ fun HomeScreen(
     friends: List<FriendItem>,
     onScanQrClick: () -> Unit,
     repository: TTravelRepository = remember { TTravelRepository() },
+    selectedTab: Int = 0,
+    onSelectTab: (Int) -> Unit = {},
     onOrganizeTripClick: () -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var showCopiedBanner by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableStateOf(0) }
 
     LaunchedEffect(showCopiedBanner) {
         if (showCopiedBanner) {
@@ -369,19 +370,19 @@ fun HomeScreen(
                     iconRes = Res.drawable.ic_t_shield,
                     selected = selectedTab == 0,
                     isBrandLogo = true,
-                    onClick = { selectedTab = 0 }
+                    onClick = { onSelectTab(0) }
                 )
                 BottomTabItem(
                     label = "Поездки",
                     iconRes = Res.drawable.ic_tab_trips,
                     selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 }
+                    onClick = { onSelectTab(1) }
                 )
                 BottomTabItem(
                     label = "Платежи",
                     iconRes = Res.drawable.ic_tab_payments,
                     selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 }
+                    onClick = { onSelectTab(2) }
                 )
             }
         }
