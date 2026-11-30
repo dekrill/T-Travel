@@ -62,6 +62,9 @@ import ttravel.shared.generated.resources.card_money
 import ttravel.shared.generated.resources.ic_t_shield
 import ttravel.shared.generated.resources.ic_tab_payments
 import ttravel.shared.generated.resources.ic_tab_trips
+import ttravel.shared.generated.resources.travel_card_gold
+import ttravel.shared.generated.resources.travel_card_leather
+import ttravel.shared.generated.resources.travel_card_silver
 
 /**
  * Экран выбора карты для путешествия (два состояния: есть карты Т-Банка / пусто)
@@ -81,7 +84,10 @@ fun SelectTravelCardScreen(
     var selectedCardId by remember(initialSelectedCardId, cards) {
         mutableStateOf(initialSelectedCardId)
     }
-    val selectedCard = cards.firstOrNull { (it.id ?: it.last4) == selectedCardId }
+    val bankCards = remember(cards) { cards.filter { !it.cardStyle.startsWith("travel_") } }
+    val travelCards = remember(cards) { cards.filter { it.cardStyle.startsWith("travel_") } }
+    val selectedBankCard = bankCards.firstOrNull { (it.id ?: it.last4) == selectedCardId }
+    val selectedTravelCard = travelCards.firstOrNull { (it.id ?: it.last4) == selectedCardId }
 
     Column(
         modifier = Modifier
@@ -151,7 +157,7 @@ fun SelectTravelCardScreen(
                         color = TBlack
                     )
 
-                    if (cards.isEmpty()) {
+                    if (bankCards.isEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "Странно, но ... тут пусто",
@@ -163,7 +169,7 @@ fun SelectTravelCardScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            cards.forEach { card ->
+                            bankCards.forEach { card ->
                                 val cardKey = card.id ?: card.last4
                                 val isSelected = cardKey == selectedCardId
                                 BankCardRow(
@@ -177,10 +183,10 @@ fun SelectTravelCardScreen(
                         Spacer(modifier = Modifier.height(20.dp))
 
                         ConfirmCardButton(
-                            enabled = selectedCard != null,
+                            enabled = selectedBankCard != null,
                             onClick = {
-                                if (selectedCard != null) {
-                                    onConfirmCardClick(selectedCard)
+                                if (selectedBankCard != null) {
+                                    onConfirmCardClick(selectedBankCard)
                                 }
                             }
                         )
@@ -209,22 +215,49 @@ fun SelectTravelCardScreen(
                         color = TBlack
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (travelCards.isEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    Text(
-                        text = "За границу – с выгодой! Получайте повышенный кэшбэк за рестораны, метро и такси. Оформите карту Т-Путешествия.",
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp,
-                        color = TSecondaryText
-                    )
+                        Text(
+                            text = "За границу – с выгодой! Получайте повышенный кэшбэк за рестораны, метро и такси. Оформите карту Т-Путешествия.",
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                            color = TSecondaryText
+                        )
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
 
-                    TPrimaryButton(
-                        text = "Перейти к оформлению!",
-                        onClick = onCreateTravelCardClick,
-                        height = 54.dp
-                    )
+                        TPrimaryButton(
+                            text = "Перейти к оформлению!",
+                            onClick = onCreateTravelCardClick,
+                            height = 54.dp
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            travelCards.forEach { card ->
+                                val cardKey = card.id ?: card.last4
+                                val isSelected = cardKey == selectedCardId
+                                BankCardRow(
+                                    card = card,
+                                    isSelected = isSelected,
+                                    onClick = { selectedCardId = cardKey }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        ConfirmCardButton(
+                            enabled = selectedTravelCard != null,
+                            onClick = {
+                                if (selectedTravelCard != null) {
+                                    onConfirmCardClick(selectedTravelCard)
+                                }
+                            }
+                        )
+                    }
                 }
             }
 
@@ -335,16 +368,20 @@ private fun ConfirmCardButton(
 }
 
 @Composable
-private fun CardMiniArtwork(
-    cardStyle: String
+fun CardMiniArtwork(
+    cardStyle: String,
+    last4: String = ""
 ) {
     val style = cardStyle.lowercase()
     val drawableRes = when (style) {
         "black" -> Res.drawable.card_black
         "debit", "red" -> Res.drawable.card_debit
+        "travel_metal" -> Res.drawable.travel_card_silver
+        "travel_gold" -> Res.drawable.travel_card_gold
+        "travel_leather" -> Res.drawable.travel_card_leather
         else -> Res.drawable.card_money
     }
-    val needsBorder = style != "black" && style != "debit" && style != "red"
+    val needsBorder = style == "money" || style == "white"
 
     Box(
         modifier = Modifier
@@ -364,6 +401,17 @@ private fun CardMiniArtwork(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
+        if (style.startsWith("travel_") && last4.isNotEmpty()) {
+            Text(
+                text = last4,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TWhite,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 5.dp, bottom = 3.dp)
+            )
+        }
     }
 }
 

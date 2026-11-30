@@ -13,6 +13,11 @@ import ru.ttravel.app.data.model.CardDto
 import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.TTravelTheme
 import ru.ttravel.app.ui.cards.SelectTravelCardScreen
+import ru.ttravel.app.ui.cards.TravelCardDesign
+import ru.ttravel.app.ui.cards.TravelCardDesignScreen
+import ru.ttravel.app.ui.cards.TravelCardIssuedScreen
+import ru.ttravel.app.ui.cards.TravelCardRecipientScreen
+import ru.ttravel.app.ui.cards.TravelCardTypeScreen
 import ru.ttravel.app.ui.components.CountryHat
 import ru.ttravel.app.ui.home.FriendItem
 import ru.ttravel.app.ui.home.HomeScreen
@@ -28,7 +33,11 @@ private enum class AppRoute {
     ONBOARDING_GUIDE,
     HOME,
     QR_SCANNER,
-    SELECT_CARD
+    SELECT_CARD,
+    CARD_RECIPIENT,
+    CARD_TYPE,
+    CARD_DESIGN,
+    CARD_ISSUED
 }
 
 @Composable
@@ -39,6 +48,8 @@ fun App() {
     val friends = remember { mutableStateListOf<FriendItem>() }
     val cards = remember { mutableStateListOf<CardDto>() }
     var selectedCardId by remember { mutableStateOf<String?>(null) }
+    var selectedCard by remember { mutableStateOf<CardDto?>(null) }
+    var selectedNewCardDesign by remember { mutableStateOf(TravelCardDesign.METAL) }
     val repository = remember { TTravelRepository() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -101,6 +112,7 @@ fun App() {
                 userName = "Кирилл",
                 avatarPreset = selectedAvatar,
                 friends = friends,
+                selectedCard = selectedCard,
                 onScanQrClick = {
                     previousRoute = AppRoute.HOME
                     currentRoute = AppRoute.QR_SCANNER
@@ -132,10 +144,60 @@ fun App() {
                 onBackClick = { currentRoute = AppRoute.HOME },
                 onConfirmCardClick = { card ->
                     selectedCardId = card.id ?: card.last4
+                    selectedCard = card
                     currentRoute = AppRoute.HOME
                 },
-                onCreateTravelCardClick = { currentRoute = AppRoute.HOME }
+                onCreateTravelCardClick = { currentRoute = AppRoute.CARD_RECIPIENT }
             )
+
+            AppRoute.CARD_RECIPIENT -> TravelCardRecipientScreen(
+                onBackClick = { currentRoute = AppRoute.SELECT_CARD },
+                onContinueClick = { currentRoute = AppRoute.CARD_TYPE }
+            )
+
+            AppRoute.CARD_TYPE -> TravelCardTypeScreen(
+                onBackClick = { currentRoute = AppRoute.CARD_RECIPIENT },
+                onContinueClick = { currentRoute = AppRoute.CARD_DESIGN }
+            )
+
+            AppRoute.CARD_DESIGN -> TravelCardDesignScreen(
+                initialDesign = selectedNewCardDesign,
+                onBackClick = { currentRoute = AppRoute.CARD_TYPE },
+                onContinueClick = { design ->
+                    selectedNewCardDesign = design
+                    currentRoute = AppRoute.CARD_ISSUED
+                }
+            )
+
+            AppRoute.CARD_ISSUED -> {
+                val finishIssuedCard: () -> Unit = {
+                    val createdStyle = when (selectedNewCardDesign) {
+                        TravelCardDesign.METAL -> "travel_metal"
+                        TravelCardDesign.GOLD -> "travel_gold"
+                        TravelCardDesign.LEATHER -> "travel_leather"
+                    }
+                    val createdCard = CardDto(
+                        id = "travel-1345",
+                        userId = repository.currentUserId() ?: "demo",
+                        title = "T-travel",
+                        last4 = "1345",
+                        cardStyle = createdStyle,
+                        balanceKopecks = 0L
+                    )
+                    if (cards.none { it.id == createdCard.id }) {
+                        cards.add(0, createdCard)
+                    }
+                    selectedCardId = createdCard.id
+                    selectedCard = createdCard
+                    currentRoute = AppRoute.HOME
+                }
+                TravelCardIssuedScreen(
+                    selectedDesign = selectedNewCardDesign,
+                    cardLast4 = "1345",
+                    onAddToTPayClick = finishIssuedCard,
+                    onAddLaterClick = finishIssuedCard
+                )
+            }
 
             AppRoute.QR_SCANNER -> QrScannerScreen(
                 onBackClick = { currentRoute = previousRoute },
