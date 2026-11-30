@@ -413,4 +413,17 @@ class TTravelRepository(
             }
             .decodeList<NotificationDto>()
     }
+
+    /**
+     * Находит профиль пользователя по его коду приглашения (для ссылки на профиль).
+     * В отличие от addFriendByCode, только показывает профиль и не добавляет в друзья.
+     */
+    suspend fun fetchProfileByInviteCode(inviteCode: String): Result<UserProfileDto?> = runCatching {
+        val code = inviteCode.trim()
+        if (code.isEmpty()) return@runCatching null
+        client.postgrest.from("users")
+            .select { filter { eq("invite_code", code) } }
+            .decodeList<UserProfileDto>()
+            .firstOrNull()
+    }
 }
