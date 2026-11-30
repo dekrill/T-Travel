@@ -82,7 +82,8 @@ fun HomeScreen(
     userName: String,
     avatarPreset: AvatarPreset,
     friends: List<FriendItem>,
-    onScanQrClick: () -> Unit
+    onScanQrClick: () -> Unit,
+    onAddCardClick: () -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var showCopiedBanner by remember { mutableStateOf(false) }
@@ -302,6 +303,7 @@ fun HomeScreen(
 
                 // Карточка «Карта»
                 Surface(
+                    onClick = onAddCardClick,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),

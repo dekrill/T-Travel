@@ -9,8 +9,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import ru.ttravel.app.data.model.CardDto
 import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.TTravelTheme
+import ru.ttravel.app.ui.cards.SelectTravelCardScreen
 import ru.ttravel.app.ui.components.CountryHat
 import ru.ttravel.app.ui.home.FriendItem
 import ru.ttravel.app.ui.home.HomeScreen
@@ -25,7 +27,8 @@ private enum class AppRoute {
     ONBOARDING_AVATAR,
     ONBOARDING_GUIDE,
     HOME,
-    QR_SCANNER
+    QR_SCANNER,
+    SELECT_CARD
 }
 
 @Composable
@@ -34,6 +37,8 @@ fun App() {
     var previousRoute by remember { mutableStateOf(AppRoute.ONBOARDING_WELCOME) }
     var selectedAvatar by remember { mutableStateOf(AvatarPreset.MALE) }
     val friends = remember { mutableStateListOf<FriendItem>() }
+    val cards = remember { mutableStateListOf<CardDto>() }
+    var selectedCardId by remember { mutableStateOf<String?>(null) }
     val repository = remember { TTravelRepository() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -99,7 +104,29 @@ fun App() {
                 onScanQrClick = {
                     previousRoute = AppRoute.HOME
                     currentRoute = AppRoute.QR_SCANNER
+                },
+                onAddCardClick = {
+                    if (repository.isBackendConfigured && cards.isEmpty()) {
+                        coroutineScope.launch {
+                            repository.fetchCards().onSuccess { remoteCards ->
+                                cards.clear()
+                                cards.addAll(remoteCards)
+                            }
+                        }
+                    }
+                    currentRoute = AppRoute.SELECT_CARD
                 }
+            )
+
+            AppRoute.SELECT_CARD -> SelectTravelCardScreen(
+                cards = cards,
+                initialSelectedCardId = selectedCardId,
+                onBackClick = { currentRoute = AppRoute.HOME },
+                onConfirmCardClick = { card ->
+                    selectedCardId = card.id ?: card.last4
+                    currentRoute = AppRoute.HOME
+                },
+                onCreateTravelCardClick = { currentRoute = AppRoute.HOME }
             )
 
             AppRoute.QR_SCANNER -> QrScannerScreen(
