@@ -638,7 +638,7 @@ fun EditTripScreen(
                         val budgetKopecks = parsedBudgetRub * 100L
                         isSubmitting = true
                         coroutineScope.launch {
-                            var finalCoverUrl = trip?.coverUrl
+                            var finalCoverUrl = trip.coverUrl
                             if (coverBytes != null) {
                                 val uploadRes = repository.uploadTripCover(tripId, coverBytes)
                                 uploadRes.onSuccess { uploadedUrl ->

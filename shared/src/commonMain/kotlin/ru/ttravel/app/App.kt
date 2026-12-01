@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import ru.ttravel.app.data.model.CardDto
 import ru.ttravel.app.data.model.CountryDto
 import ru.ttravel.app.data.model.TripDto
+import ru.ttravel.app.data.model.UserProfileDto
 import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.TTravelTheme
 import ru.ttravel.app.ui.cards.SelectTravelCardScreen
@@ -84,6 +85,7 @@ fun App() {
     var editCoverBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     val friends = remember { mutableStateListOf<FriendItem>() }
+    var currentUserProfile by remember { mutableStateOf<UserProfileDto?>(null) }
     val cards = remember { mutableStateListOf<CardDto>() }
     var selectedCardId by remember { mutableStateOf<String?>(null) }
     var selectedCard by remember { mutableStateOf<CardDto?>(null) }
@@ -96,7 +98,8 @@ fun App() {
             repository.ensureSignedIn(
                 defaultName = "Кирилл",
                 avatarPreset = selectedAvatar.name.lowercase()
-            ).onSuccess {
+            ).onSuccess { profile ->
+                currentUserProfile = profile
                 repository.syncPendingQueue()
                 tripsRefreshKey++
                 repository.fetchFriends().onSuccess { remoteFriends ->
@@ -148,16 +151,28 @@ fun App() {
             )
 
             AppRoute.HOME -> HomeScreen(
-                userName = "Кирилл",
+                userName = currentUserProfile?.name ?: "Кирилл",
                 avatarPreset = selectedAvatar,
                 friends = friends,
                 repository = repository,
+                userInviteCode = currentUserProfile?.inviteCode,
                 selectedTab = selectedHomeTab,
                 onSelectTab = { selectedHomeTab = it },
                 tripsRefreshKey = tripsRefreshKey,
                 onTripClick = { trip ->
                     selectedTrip = trip
                     currentRoute = AppRoute.TRIP_DETAIL
+                },
+                onFriendAdded = { profile ->
+                    if (friends.none { it.name == profile.name }) {
+                        friends.add(
+                            FriendItem(
+                                name = profile.name,
+                                subtitle = "В друзьях",
+                                hat = CountryHat.VIETNAM
+                            )
+                        )
+                    }
                 },
                 selectedCard = selectedCard,
                 onScanQrClick = {
@@ -364,7 +379,15 @@ fun App() {
                     selectedCard = card
                     currentRoute = AppRoute.HOME
                 },
-                onCreateTravelCardClick = { currentRoute = AppRoute.CARD_RECIPIENT }
+                onCreateTravelCardClick = { currentRoute = AppRoute.CARD_RECIPIENT },
+                onTripsTabClick = {
+                    selectedHomeTab = 1
+                    currentRoute = AppRoute.HOME
+                },
+                onPaymentsTabClick = {
+                    selectedHomeTab = 2
+                    currentRoute = AppRoute.HOME
+                }
             )
 
             AppRoute.CARD_RECIPIENT -> TravelCardRecipientScreen(
@@ -433,7 +456,9 @@ fun App() {
                                     )
                                 }
                             }.onFailure {
-                                repository.joinTripByCode(trimmed)
+                                repository.joinTripByCode(trimmed).onSuccess {
+                                    tripsRefreshKey++
+                                }
                             }
                         }
                     } else {
