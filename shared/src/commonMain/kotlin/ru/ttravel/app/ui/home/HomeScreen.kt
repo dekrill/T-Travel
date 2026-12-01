@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import ru.ttravel.app.currentCalendarDate
 import ru.ttravel.app.data.model.CardDto
@@ -87,6 +88,15 @@ import ttravel.shared.generated.resources.ic_edit_pencil
 import ttravel.shared.generated.resources.ic_link
 import ttravel.shared.generated.resources.ic_qr_scan
 import ttravel.shared.generated.resources.ic_ruble_badge
+import ttravel.shared.generated.resources.story_currency
+import ttravel.shared.generated.resources.story_dispute
+import ttravel.shared.generated.resources.story_hats
+import ttravel.shared.generated.resources.story_jewelry
+import ttravel.shared.generated.resources.story_packing
+import ttravel.shared.generated.resources.story_roaming
+import ttravel.shared.generated.resources.story_safety
+import ttravel.shared.generated.resources.story_split
+import ttravel.shared.generated.resources.story_update
 
 data class FriendItem(
     val name: String,
@@ -114,6 +124,19 @@ private val AllStoryTitles = listOf(
     "Шляпы за страны",
     "Связь без роуминга",
     "Спорные траты"
+)
+
+/** Иллюстрация-фон для каждой сториз (3D-рендер в стиле онбординга). */
+private val StoryArtworks: Map<String, DrawableResource> = mapOf(
+    "Техника безопасности" to Res.drawable.story_safety,
+    "Что взять с собой?" to Res.drawable.story_packing,
+    "Обновление приложения" to Res.drawable.story_update,
+    "Новые украшения" to Res.drawable.story_jewelry,
+    "Как делить счета?" to Res.drawable.story_split,
+    "Курс валют в поездке" to Res.drawable.story_currency,
+    "Шляпы за страны" to Res.drawable.story_hats,
+    "Связь без роуминга" to Res.drawable.story_roaming,
+    "Спорные траты" to Res.drawable.story_dispute
 )
 
 /**
@@ -892,9 +915,30 @@ private fun StoryTile(
             .size(width = 104.dp, height = 94.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(TLightGray)
-            .padding(10.dp),
-        contentAlignment = Alignment.BottomStart
     ) {
+        val artwork = StoryArtworks[title]
+        if (artwork != null) {
+            Image(
+                painter = painterResource(artwork),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Белый градиент снизу: текст читается поверх любой иллюстрации
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.35f to Color.Transparent,
+                        0.65f to TWhite.copy(alpha = 0.72f),
+                        1f to TWhite
+                    )
+                )
+        )
+
         Text(
             text = title,
             fontSize = 11.sp,
@@ -902,7 +946,10 @@ private fun StoryTile(
             fontWeight = FontWeight.Medium,
             color = TBlack,
             maxLines = 3,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(10.dp)
         )
     }
 }
