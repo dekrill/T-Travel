@@ -144,287 +144,300 @@ fun CreateTripScreen(
             .imePadding()
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 104.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Box(
+            // Закреплённая шапка: при прокрутке формы остаётся на месте
+            Column(
                 modifier = Modifier
-                    .size(width = 36.dp, height = 28.dp)
-                    .clip(CircleShape)
-                    .clickable { onBackClick() },
-                contentAlignment = Alignment.CenterStart
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
             ) {
-                ru.ttravel.app.ui.components.TBackArrowIcon()
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 28.dp)
+                        .clip(CircleShape)
+                        .clickable { onBackClick() },
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    ru.ttravel.app.ui.components.TBackArrowIcon()
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "Организуйте поездку",
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TBlack,
+                    lineHeight = 36.sp
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "Создайте группу для совместной поездки и забудьте о спорах и подсчётах – все общие траты под контролем.",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = TBlack,
+                    lineHeight = 20.sp
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Организуйте поездку",
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                color = TBlack,
-                lineHeight = 36.sp
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Создайте группу для совместной поездки и забудьте о спорах и подсчётах – все общие траты под контролем.",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Normal,
-                color = TBlack,
-                lineHeight = 20.sp
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            StepHeader(
-                stepNumber = "1. Назовите поездку",
-                description = "Чтобы легко находить её среди других путешествий"
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            FormInputContainer(
-                isError = validationAttempted && !isTitleValid,
-                onClick = {
-                    titleFocusRequester.requestFocus()
-                    keyboardController?.show()
-                }
+            // Прокручивается только форма — шапка выше закреплена
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 88.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                StepHeader(
+                    stepNumber = "1. Назовите поездку",
+                    description = "Чтобы легко находить её среди других путешествий"
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                FormInputContainer(
+                    isError = validationAttempted && !isTitleValid,
+                    onClick = {
+                        titleFocusRequester.requestFocus()
+                        keyboardController?.show()
+                    }
                 ) {
-                    BasicTextField(
-                        value = title,
-                        onValueChange = { next -> onTitleChange(next.take(MAX_TRIP_TITLE_LENGTH)) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(titleFocusRequester),
-                        textStyle = TextStyle(
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TBlack
-                        ),
-                        cursorBrush = SolidColor(TBlack),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(
-                            onNext = {
-                                budgetFocusRequester.requestFocus()
-                                keyboardController?.show()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = title,
+                            onValueChange = { next -> onTitleChange(next.take(MAX_TRIP_TITLE_LENGTH)) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(titleFocusRequester),
+                            textStyle = TextStyle(
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TBlack
+                            ),
+                            cursorBrush = SolidColor(TBlack),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardActions = KeyboardActions(
+                                onNext = {
+                                    budgetFocusRequester.requestFocus()
+                                    keyboardController?.show()
+                                }
+                            ),
+                            decorationBox = { innerTextField ->
+                                if (title.isEmpty()) {
+                                    Text(
+                                        text = "Введите название",
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = TSecondaryText
+                                    )
+                                }
+                                innerTextField()
                             }
-                        ),
-                        decorationBox = { innerTextField ->
-                            if (title.isEmpty()) {
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${title.length}/$MAX_TRIP_TITLE_LENGTH",
+                            fontSize = 12.sp,
+                            color = TSecondaryText
+                        )
+                    }
+                }
+                if (validationAttempted && !isTitleValid) {
+                    FieldErrorText("Введите название поездки")
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                StepHeader(
+                    stepNumber = "2. Выберите страну",
+                    description = "Подскажем актуальный курс и настроим нужную валюту"
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                FormPickerContainer(
+                    isError = validationAttempted && !isCountryValid,
+                    onClick = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        onOpenCountryPicker()
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (selectedCountry != null) {
                                 Text(
-                                    text = "Введите название",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = TSecondaryText
+                                    text = getFlagEmojiForCode(selectedCountry.code),
+                                    fontSize = 20.sp
                                 )
+                                Spacer(modifier = Modifier.width(10.dp))
                             }
-                            innerTextField()
-                        }
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "${title.length}/$MAX_TRIP_TITLE_LENGTH",
-                        fontSize = 12.sp,
-                        color = TSecondaryText
-                    )
-                }
-            }
-            if (validationAttempted && !isTitleValid) {
-                FieldErrorText("Введите название поездки")
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            StepHeader(
-                stepNumber = "2. Выберите страну",
-                description = "Подскажем актуальный курс и настроим нужную валюту"
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            FormPickerContainer(
-                isError = validationAttempted && !isCountryValid,
-                onClick = {
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
-                    onOpenCountryPicker()
-                }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (selectedCountry != null) {
                             Text(
-                                text = getFlagEmojiForCode(selectedCountry.code),
-                                fontSize = 20.sp
+                                text = selectedCountry?.name ?: "Выберите страну",
+                                fontSize = 17.sp,
+                                fontWeight = if (selectedCountry != null) FontWeight.Medium else FontWeight.Normal,
+                                color = if (selectedCountry != null) TBlack else TSecondaryText
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
                         }
                         Text(
-                            text = selectedCountry?.name ?: "Выберите страну",
-                            fontSize = 17.sp,
-                            fontWeight = if (selectedCountry != null) FontWeight.Medium else FontWeight.Normal,
-                            color = if (selectedCountry != null) TBlack else TSecondaryText
-                        )
-                    }
-                    Text(
-                        text = "›",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Light,
-                        color = TSecondaryText
-                    )
-                }
-            }
-            if (validationAttempted && !isCountryValid) {
-                FieldErrorText("Выберите страну из списка")
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            StepHeader(
-                stepNumber = "3. Укажите даты",
-                description = "Автоматически соберём историю общих трат за время поездки"
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            FormPickerContainer(
-                isError = validationAttempted && !isDatesValid,
-                onClick = {
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
-                    onOpenDatesPicker()
-                }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (selectedPeriodDisplay.isNotEmpty()) selectedPeriodDisplay else "Указать период",
-                        fontSize = 17.sp,
-                        fontWeight = if (selectedPeriodDisplay.isNotEmpty()) FontWeight.Medium else FontWeight.Normal,
-                        color = if (selectedPeriodDisplay.isNotEmpty()) TBlack else TSecondaryText
-                    )
-                    Text(
-                        text = "›",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Light,
-                        color = TSecondaryText
-                    )
-                }
-            }
-            if (validationAttempted && !isDatesValid) {
-                FieldErrorText("Укажите даты начала и окончания поездки")
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            StepHeader(
-                stepNumber = "4. Задайте бюджет",
-                description = "Поможем следить за расходами, чтобы отпуск прошёл без сюрпризов"
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            FormInputContainer(
-                isError = validationAttempted && !isBudgetValid,
-                onClick = {
-                    budgetFocusRequester.requestFocus()
-                    keyboardController?.show()
-                }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BasicTextField(
-                        value = budgetText,
-                        onValueChange = { input ->
-                            val digits = input.filter { it.isDigit() }.take(10)
-                            onBudgetChange(digits)
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(budgetFocusRequester),
-                        textStyle = TextStyle(
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TBlack
-                        ),
-                        cursorBrush = SolidColor(TBlack),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                            }
-                        ),
-                        decorationBox = { innerTextField ->
-                            if (budgetText.isEmpty()) {
-                                Text(
-                                    text = "Бюджет поездки",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = TSecondaryText
-                                )
-                            }
-                            innerTextField()
-                        }
-                    )
-                    if (budgetText.isNotEmpty()) {
-                        Text(
-                            text = " ₽",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TBlack
+                            text = "›",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Light,
+                            color = TSecondaryText
                         )
                     }
                 }
+                if (validationAttempted && !isCountryValid) {
+                    FieldErrorText("Выберите страну из списка")
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                StepHeader(
+                    stepNumber = "3. Укажите даты",
+                    description = "Автоматически соберём историю общих трат за время поездки"
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                FormPickerContainer(
+                    isError = validationAttempted && !isDatesValid,
+                    onClick = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        onOpenDatesPicker()
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (selectedPeriodDisplay.isNotEmpty()) selectedPeriodDisplay else "Указать период",
+                            fontSize = 17.sp,
+                            fontWeight = if (selectedPeriodDisplay.isNotEmpty()) FontWeight.Medium else FontWeight.Normal,
+                            color = if (selectedPeriodDisplay.isNotEmpty()) TBlack else TSecondaryText
+                        )
+                        Text(
+                            text = "›",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Light,
+                            color = TSecondaryText
+                        )
+                    }
+                }
+                if (validationAttempted && !isDatesValid) {
+                    FieldErrorText("Укажите даты начала и окончания поездки")
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                StepHeader(
+                    stepNumber = "4. Задайте бюджет",
+                    description = "Поможем следить за расходами, чтобы отпуск прошёл без сюрпризов"
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                FormInputContainer(
+                    isError = validationAttempted && !isBudgetValid,
+                    onClick = {
+                        budgetFocusRequester.requestFocus()
+                        keyboardController?.show()
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = budgetText,
+                            onValueChange = { input ->
+                                val digits = input.filter { it.isDigit() }.take(10)
+                                onBudgetChange(digits)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(budgetFocusRequester),
+                            textStyle = TextStyle(
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TBlack
+                            ),
+                            cursorBrush = SolidColor(TBlack),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                            ),
+                            decorationBox = { innerTextField ->
+                                if (budgetText.isEmpty()) {
+                                    Text(
+                                        text = "Бюджет поездки",
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = TSecondaryText
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        )
+                        if (budgetText.isNotEmpty()) {
+                            Text(
+                                text = " ₽",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TBlack
+                            )
+                        }
+                    }
+                }
+                if (validationAttempted && !isBudgetValid) {
+                    FieldErrorText("Укажите бюджет больше 0 ₽")
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                TripFriendsSection(
+                    friends = availableFriends,
+                    selectedFriendIds = selectedFriendIds,
+                    canEditMembers = true,
+                    onToggleFriend = { friendId ->
+                        if (selectedFriendIds.contains(friendId)) {
+                            selectedFriendIds.remove(friendId)
+                        } else {
+                            selectedFriendIds.add(friendId)
+                        }
+                    },
+                    onCopyInviteLinkClick = {
+                        val uid = repository.currentUserId().orEmpty()
+                        if (uid.isNotBlank()) {
+                            clipboardManager.setText(AnnotatedString(uid))
+                        }
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("Ссылка для приглашения будет доступна после создания поездки")
+                        }
+                    },
+                    onScanQrClick = onScanQrClick
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
             }
-            if (validationAttempted && !isBudgetValid) {
-                FieldErrorText("Укажите бюджет больше 0 ₽")
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            TripFriendsSection(
-                friends = availableFriends,
-                selectedFriendIds = selectedFriendIds,
-                canEditMembers = true,
-                onToggleFriend = { friendId ->
-                    if (selectedFriendIds.contains(friendId)) {
-                        selectedFriendIds.remove(friendId)
-                    } else {
-                        selectedFriendIds.add(friendId)
-                    }
-                },
-                onCopyInviteLinkClick = {
-                    val uid = repository.currentUserId().orEmpty()
-                    if (uid.isNotBlank()) {
-                        clipboardManager.setText(AnnotatedString(uid))
-                    }
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar("Ссылка для приглашения будет доступна после создания поездки")
-                    }
-                },
-                onScanQrClick = onScanQrClick
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
         }
 
         Column(
@@ -435,15 +448,6 @@ fun CreateTripScreen(
                 .padding(horizontal = 20.dp)
                 .padding(top = 12.dp, bottom = 16.dp)
         ) {
-            if (!isFormValid) {
-                Text(
-                    text = "Заполните: $missingFieldsText",
-                    fontSize = 12.sp,
-                    color = if (validationAttempted) TRed else TSecondaryText,
-                    modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
-                )
-            }
-
             Button(
                 onClick = {
                     validationAttempted = true

@@ -45,46 +45,51 @@ fun OnboardingGuideScreen(
             .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Шапка закреплена: при прокрутке карточек она остаётся на месте
         TBackTopBar(onBackClick = onBackClick)
 
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = "Хорошей поездки",
+            fontSize = 30.sp,
+            lineHeight = 30.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.sp,
+            color = TBlack,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "Теперь вы официально считаетесь Т-путешественником! Приглашайте своих друзей, планируйте путешествие и делите расходы в одно нажатие!",
+            fontSize = 17.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.Normal,
+            letterSpacing = 0.sp,
+            color = TDarkGray,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // Скроллятся только карточки — шапка выше остаётся закреплённой
         Column(
             modifier = Modifier
                 .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
         ) {
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = "Хорошей поездки",
-                fontSize = 30.sp,
-                lineHeight = 30.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.sp,
-                color = TBlack
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = "Теперь вы официально считаетесь Т-путешественником! Приглашайте своих друзей, планируйте путешествие и делите расходы в одно нажатие!",
-                fontSize = 17.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Normal,
-                letterSpacing = 0.sp,
-                color = TDarkGray
-            )
-
-            Spacer(modifier = Modifier.height(22.dp))
-
             GuideInfoCard(title = "Как пользоваться?") {
                 GuideItem(
                     title = "Скопировать ссылку",
-                    subtitle = "Просто отправь ссылку своему другу и вы уже в пути."
+                    subtitle = "Отправьте её в любой мессенджер, чтобы быстро добавить человека в друзья."
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 GuideItem(
                     title = "Показать QR-код",
-                    subtitle = "Отсканируй QR-код камерой и отправляйся в незабываемое путешествие."
+                    subtitle = "Удобно при встрече: просто дайте отсканировать код с экрана."
                 )
             }
 
@@ -92,15 +97,15 @@ fun OnboardingGuideScreen(
 
             GuideInfoCard(title = "В чем плюсы?") {
                 GuideItem(
-                    title = "Дели счета в одно нажатие",
-                    subtitle = "Выбери количество персон, между которыми нужно поделить счёт."
+                    title = "Дели счета",
+                    subtitle = "Выберите участников поездки и разделите общую сумму в пару кликов — поровну или по долям."
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 GuideItem(
-                    title = "Пользуйся готовыми планами",
-                    subtitle = "Открой раздел «Поездки» и выбери план, который подойдёт каждому."
+                    title = "Управляй тратами",
+                    subtitle = "Следите за общим бюджетом поездки и контролируйте расходы каждого участника в реальном времени."
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 GuideItem(
                     title = "Создавай свои поездки",
                     subtitle = "Собери поездку за минуту, пригласи друзей и получай шляпы стран."
@@ -140,7 +145,7 @@ private fun GuideInfoCard(
         shadowElevation = 6.dp,
         tonalElevation = 0.dp
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(20.dp)) {
             Text(
                 text = title,
                 fontSize = 20.sp,
@@ -148,7 +153,7 @@ private fun GuideInfoCard(
                 fontWeight = FontWeight.Bold,
                 color = TBlack
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(18.dp))
             content()
         }
     }
@@ -167,11 +172,11 @@ private fun GuideItem(
             fontWeight = FontWeight.SemiBold,
             color = TBlack
         )
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = subtitle,
             fontSize = 14.sp,
-            lineHeight = 18.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.Normal,
             color = TSecondaryText
         )
