@@ -63,7 +63,7 @@ fun SplitManualSharesScreen(
     }
     val enteredSumKopecks = shares.sumOf { it.shareKopecks }
     val diffKopecks = amountToSplitKopecks - enteredSumKopecks
-    val isValidSum = enteredSumKopecks == amountToSplitKopecks && amountToSplitKopecks > 0L
+    val isValidSum = enteredSumKopecks > 0L && enteredSumKopecks <= amountToSplitKopecks && amountToSplitKopecks > 0L
 
     Column(
         modifier = Modifier
@@ -169,7 +169,7 @@ fun SplitManualSharesScreen(
                     }
                     diffKopecks > 0L -> {
                         AmountText(
-                            text = "Осталось распределить: ${formatKopecks(diffKopecks)}",
+                            text = "Не распределено: ${formatKopecks(diffKopecks)}",
                             fontSize = 13.sp,
                             color = TSecondaryText
                         )

@@ -9,11 +9,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,20 +24,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +45,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -52,8 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import ru.ttravel.app.currentCalendarDate
 import ru.ttravel.app.data.model.CardDto
@@ -63,21 +62,20 @@ import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.TBlack
 import ru.ttravel.app.theme.TLightGray
 import ru.ttravel.app.theme.TPurple
-import ru.ttravel.app.theme.TRed
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TSurfaceBg
 import ru.ttravel.app.theme.TWhite
-import ru.ttravel.app.theme.TYellow
 import ru.ttravel.app.ui.cards.CardMiniArtwork
 import ru.ttravel.app.ui.cards.formatKopecks
 import ru.ttravel.app.ui.components.CountryHat
 import ru.ttravel.app.ui.components.TAvatar
 import ru.ttravel.app.ui.components.TPrimaryButton
 import ru.ttravel.app.ui.components.TSearchField
-import ru.ttravel.app.ui.components.TTextField
 import ru.ttravel.app.ui.components.TripRole
+import ru.ttravel.app.ui.expenses.TTravelBottomTabBar
 import ru.ttravel.app.ui.media.TripCoverBackground
 import ru.ttravel.app.ui.onboarding.AvatarPreset
+import ru.ttravel.app.ui.qr.QrCodeCanvas
 import ru.ttravel.app.ui.trips.TripsScreen
 import ru.ttravel.app.ui.trips.formatDurationDaysRu
 import ru.ttravel.app.ui.trips.resolveMyTripRoleText
@@ -87,14 +85,12 @@ import ttravel.shared.generated.resources.Res
 import ttravel.shared.generated.resources.ic_edit_pencil
 import ttravel.shared.generated.resources.ic_link
 import ttravel.shared.generated.resources.ic_qr_scan
-import ttravel.shared.generated.resources.ic_t_shield
-import ttravel.shared.generated.resources.ic_tab_payments
-import ttravel.shared.generated.resources.ic_tab_trips
 
 data class FriendItem(
     val name: String,
     val subtitle: String,
-    val hat: CountryHat = CountryHat.NONE
+    val hat: CountryHat = CountryHat.NONE,
+    val id: String? = null
 )
 
 private val AllStoryTitles = listOf(
@@ -131,8 +127,10 @@ fun HomeScreen(
     onSelectTab: (Int) -> Unit = {},
     tripsRefreshKey: Int = 0,
     onTripClick: (TripDto) -> Unit = {},
+    onSplitBillClick: (TripDto) -> Unit = onTripClick,
     onOrganizeTripClick: () -> Unit = {},
     onFriendAdded: (UserProfileDto) -> Unit = {},
+    onRefreshFriends: () -> Unit = {},
     selectedCard: CardDto? = null,
     onAddCardClick: () -> Unit = {}
 ) {
@@ -171,15 +169,42 @@ fun HomeScreen(
         }
     }
 
-    // Профиль по ссылке
-    var showProfileDialog by remember { mutableStateOf(false) }
-    var profileLinkInput by remember { mutableStateOf("") }
-    var viewedProfile by remember { mutableStateOf<UserProfileDto?>(null) }
-    var isLoadingProfile by remember { mutableStateOf(false) }
-    var profileError by remember { mutableStateOf<String?>(null) }
+    // Модальное окно своего QR-кода
+    var showMyQrModal by remember { mutableStateOf(false) }
+    var wasQrModalOpen by remember { mutableStateOf(false) }
+    var resolvedInviteCode by remember(userInviteCode) { mutableStateOf(userInviteCode) }
+    var isLoadingQrCode by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showMyQrModal) {
+        if (showMyQrModal) {
+            wasQrModalOpen = true
+            while (true) {
+                onRefreshFriends()
+                delay(2500)
+            }
+        } else if (wasQrModalOpen) {
+            wasQrModalOpen = false
+            onRefreshFriends()
+        }
+    }
+
+    LaunchedEffect(showMyQrModal, userInviteCode) {
+        if (!showMyQrModal) return@LaunchedEffect
+        val existing = userInviteCode?.takeIf { it.isNotBlank() }
+        if (existing != null) {
+            resolvedInviteCode = existing
+            return@LaunchedEffect
+        }
+        if (resolvedInviteCode.isNullOrBlank() && repository.isBackendConfigured) {
+            isLoadingQrCode = true
+            repository.ensureSignedIn(defaultName = userName).onSuccess { profile ->
+                resolvedInviteCode = profile.inviteCode
+            }
+            isLoadingQrCode = false
+        }
+    }
 
     val copyToClipboard = rememberClipboardWriter()
-    val scope = rememberCoroutineScope()
 
     // Ссылка на свой профиль: используем invite_code пользователя для корректного поиска
     val profileLink = remember(userName, userInviteCode) {
@@ -309,12 +334,12 @@ fun HomeScreen(
                                             modifier = Modifier
                                                 .size(38.dp)
                                                 .clip(CircleShape)
-                                                .clickable(onClick = onScanQrClick),
+                                                .clickable { showMyQrModal = true },
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 painter = painterResource(Res.drawable.ic_qr_scan),
-                                                contentDescription = "Сканировать QR",
+                                                contentDescription = "Мой QR-код",
                                                 tint = TBlack,
                                                 modifier = Modifier.size(22.dp)
                                             )
@@ -406,7 +431,7 @@ fun HomeScreen(
                                 trip = featuredTrip,
                                 roleText = nearestTripRoleText,
                                 onOpenTrip = { onTripClick(featuredTrip) },
-                                onSplitBillClick = { onTripClick(featuredTrip) }
+                                onSplitBillClick = { onSplitBillClick(featuredTrip) }
                             )
 
                             Spacer(modifier = Modifier.height(14.dp))
@@ -475,26 +500,6 @@ fun HomeScreen(
                                             }
                                         }
                                     }
-                                }
-
-                                Spacer(modifier = Modifier.height(14.dp))
-
-                                // Открыть профиль другого пользователя по ссылке
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(TLightGray)
-                                        .clickable { showProfileDialog = true }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Добавить друга по ссылке",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = TBlack
-                                    )
                                 }
                             }
                         }
@@ -661,40 +666,10 @@ fun HomeScreen(
             }
 
             // Нижний таб-бар (фиксирован снизу, не скроллится)
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
-                color = TWhite,
-                shadowElevation = 8.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    BottomTabItem(
-                        label = "Главная",
-                        iconRes = Res.drawable.ic_t_shield,
-                        selected = selectedTab == 0,
-                        isBrandLogo = true,
-                        onClick = { onSelectTab(0) }
-                    )
-                    BottomTabItem(
-                        label = "Поездки",
-                        iconRes = Res.drawable.ic_tab_trips,
-                        selected = selectedTab == 1,
-                        onClick = { onSelectTab(1) }
-                    )
-                    BottomTabItem(
-                        label = "Платежи",
-                        iconRes = Res.drawable.ic_tab_payments,
-                        selected = selectedTab == 2,
-                        onClick = { onSelectTab(2) }
-                    )
-                }
-            }
+            TTravelBottomTabBar(
+                selectedTabIndex = selectedTab,
+                onTabSelected = onSelectTab
+            )
         }
 
         if (showCopiedBanner) {
@@ -718,172 +693,18 @@ fun HomeScreen(
             }
         }
 
-        // Диалог: открыть профиль другого пользователя по ссылке
-        if (showProfileDialog) {
-            ProfileLinkDialog(
-                linkInput = profileLinkInput,
-                onLinkInputChange = { profileLinkInput = it },
-                profile = viewedProfile,
-                isLoading = isLoadingProfile,
-                error = profileError,
-                onOpenClick = {
-                    val raw = profileLinkInput.trim()
-                    val code = raw.substringAfterLast("/", raw).substringBefore("?").trim()
-                    if (code.isEmpty()) {
-                        profileError = "Вставьте ссылку на профиль"
-                    } else {
-                        isLoadingProfile = true
-                        profileError = null
-                        scope.launch {
-                            repository.fetchProfileByInviteCode(code)
-                                .onSuccess { result ->
-                                    viewedProfile = result
-                                    if (result == null) profileError = "Профиль по этой ссылке не найден"
-                                }
-                                .onFailure {
-                                    profileError = "Не удалось загрузить профиль"
-                                }
-                            isLoadingProfile = false
-                        }
-                    }
-                },
-                onAddFriendClick = {
-                    val code = profileLinkInput.trim()
-                        .substringAfterLast("/", profileLinkInput.trim())
-                        .substringBefore("?").trim()
-                    val target = viewedProfile
-                    if (target != null && code.isNotEmpty()) {
-                        isLoadingProfile = true
-                        scope.launch {
-                            repository.addFriendByCode(code)
-                                .onSuccess {
-                                    onFriendAdded(target)
-                                    bannerText = "Друг добавлен"
-                                    showCopiedBanner = true
-                                    showProfileDialog = false
-                                    viewedProfile = null
-                                    profileLinkInput = ""
-                                }
-                                .onFailure {
-                                    profileError = "Не удалось добавить друга"
-                                }
-                            isLoadingProfile = false
-                        }
-                    }
-                },
-                onDismiss = {
-                    showProfileDialog = false
-                    viewedProfile = null
-                    profileError = null
+        // Модальное окно с QR-кодом профиля; закрывается тапом по затемнённой области вокруг карточки
+        if (showMyQrModal) {
+            MyProfileQrOverlay(
+                userName = userName,
+                inviteCode = resolvedInviteCode,
+                isLoading = isLoadingQrCode,
+                onDismiss = { showMyQrModal = false },
+                onScanQrClick = {
+                    showMyQrModal = false
+                    onScanQrClick()
                 }
             )
-        }
-    }
-}
-
-/**
- * Диалог просмотра чужого профиля по ссылке и добавления в друзья.
- */
-@Composable
-private fun ProfileLinkDialog(
-    linkInput: String,
-    onLinkInputChange: (String) -> Unit,
-    profile: UserProfileDto?,
-    isLoading: Boolean,
-    error: String?,
-    onOpenClick: () -> Unit,
-    onAddFriendClick: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = TWhite,
-            shadowElevation = 8.dp
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    text = "Профиль по ссылке",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TBlack
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-
-                TTextField(
-                    value = linkInput,
-                    onValueChange = onLinkInputChange,
-                    placeholder = "Вставьте ссылку или код профиля"
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(TYellow)
-                        .clickable(enabled = !isLoading, onClick = onOpenClick)
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isLoading) "Загрузка..." else "Открыть профиль",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TBlack
-                    )
-                }
-
-                if (error != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = error, fontSize = 13.sp, color = TRed)
-                }
-
-                if (profile != null) {
-                    Spacer(modifier = Modifier.height(18.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TAvatar(
-                            name = profile.name,
-                            hat = CountryHat.NONE,
-                            size = 44.dp
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = profile.name,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TBlack
-                            )
-                            Text(
-                                text = "Профиль в Т-путешествиях",
-                                fontSize = 13.sp,
-                                color = TSecondaryText
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(TLightGray)
-                            .clickable(enabled = !isLoading, onClick = onAddFriendClick)
-                            .padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Добавить в друзья",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TBlack
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -977,48 +798,6 @@ private fun HomeNearestTripCard(
 }
 
 @Composable
-private fun BottomTabItem(
-    label: String,
-    iconRes: DrawableResource,
-    selected: Boolean,
-    isBrandLogo: Boolean = false,
-    onClick: () -> Unit
-) {
-    val color = if (selected) TPurple else TSecondaryText
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (isBrandLogo) {
-            Image(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                contentScale = ContentScale.Fit,
-                colorFilter = if (selected) null else ColorFilter.tint(TSecondaryText),
-                modifier = Modifier.size(22.dp)
-            )
-        } else {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                tint = color,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = color
-        )
-    }
-}
-
-@Composable
 private fun StoryTile(
     title: String,
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
@@ -1040,5 +819,107 @@ private fun StoryTile(
             maxLines = 3,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/**
+ * Оверлей с QR-кодом текущего пользователя для добавления в друзья.
+ * Размеры адаптируются под ширину экрана с сохранением пропорций макета (327×464, QR 267×267, радиус 16dp).
+ */
+@Composable
+private fun MyProfileQrOverlay(
+    userName: String,
+    inviteCode: String?,
+    isLoading: Boolean,
+    onDismiss: () -> Unit,
+    onScanQrClick: () -> Unit
+) {
+    val normalizedCode = inviteCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.56f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .padding(horizontal = 31.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 360.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = RoundedCornerShape(16.dp),
+            color = TWhite,
+            shadowElevation = 12.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.88f)
+                        .aspectRatio(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        normalizedCode != null -> {
+                            QrCodeCanvas(
+                                content = normalizedCode,
+                                modifier = Modifier.fillMaxSize(),
+                                darkColor = Color(0xFF2D2D2D),
+                                lightColor = TWhite,
+                                quietZoneModules = 2
+                            )
+                        }
+                        isLoading -> {
+                            CircularProgressIndicator(
+                                color = TPurple,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "Не удалось загрузить QR-код",
+                                fontSize = 14.sp,
+                                color = TSecondaryText,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = userName,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TBlack,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                TPrimaryButton(
+                    text = "Сканировать QR-код",
+                    onClick = onScanQrClick,
+                    height = 54.dp
+                )
+            }
+        }
     }
 }

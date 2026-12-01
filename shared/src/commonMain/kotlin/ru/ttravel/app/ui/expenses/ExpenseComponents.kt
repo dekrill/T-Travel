@@ -40,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -725,6 +726,21 @@ fun TTravelBottomTabBar(
     }
 }
 
+/**
+ * Перекрашивает фиолетовый щит `ic_t_shield` в `TSecondaryText` (#8E8E93),
+ * сохраняя белую букву «Т» (#FFFFFF) и прозрачный фон вокруг щита.
+ */
+private val BrandShieldUnselectedColorFilter = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            0f, 0.636f, 0.364f, 0f, 0f,
+            0f, 0.636f, 0.364f, 0f, 0f,
+            0f, 0.608f, 0.392f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)
+
 @Composable
 private fun BottomNavTabItem(
     label: String,
@@ -746,7 +762,7 @@ private fun BottomNavTabItem(
                 painter = painterResource(iconRes),
                 contentDescription = label,
                 contentScale = ContentScale.Fit,
-                colorFilter = if (selected) null else ColorFilter.tint(TSecondaryText),
+                colorFilter = if (selected) null else BrandShieldUnselectedColorFilter,
                 modifier = Modifier.size(22.dp)
             )
         } else {

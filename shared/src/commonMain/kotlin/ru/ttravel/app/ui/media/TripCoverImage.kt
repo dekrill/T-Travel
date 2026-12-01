@@ -53,29 +53,61 @@ fun TripCoverBackground(
     localPreviewBytes: ByteArray? = null,
     modifier: Modifier = Modifier
 ) {
+    RemoteImageBox(
+        imageUrl = coverUrl,
+        localPreviewBytes = localPreviewBytes,
+        contentDescription = "Обложка поездки",
+        showDarkScrim = true,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun ReceiptImagePreview(
+    receiptUrl: String?,
+    localPreviewBytes: ByteArray? = null,
+    modifier: Modifier = Modifier
+) {
+    RemoteImageBox(
+        imageUrl = receiptUrl,
+        localPreviewBytes = localPreviewBytes,
+        contentDescription = "Фото чека",
+        showDarkScrim = false,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun RemoteImageBox(
+    imageUrl: String?,
+    localPreviewBytes: ByteArray?,
+    contentDescription: String,
+    showDarkScrim: Boolean,
+    modifier: Modifier = Modifier
+) {
     val previewBitmap = remember(localPreviewBytes) {
         localPreviewBytes?.let { decodeImageBitmap(it) }
     }
 
-    var remoteBitmap by remember(coverUrl) {
-        mutableStateOf(coverUrl?.let { TripCoverCache.get(it) })
+    var remoteBitmap by remember(imageUrl) {
+        mutableStateOf(imageUrl?.let { TripCoverCache.get(it) })
     }
 
-    LaunchedEffect(coverUrl) {
-        if (coverUrl.isNullOrBlank()) {
+    LaunchedEffect(imageUrl) {
+        if (imageUrl.isNullOrBlank()) {
             remoteBitmap = null
             return@LaunchedEffect
         }
-        val cached = TripCoverCache.get(coverUrl)
+        val cached = TripCoverCache.get(imageUrl)
         if (cached != null) {
             remoteBitmap = cached
             return@LaunchedEffect
         }
         runCatching {
-            val bytes = coverHttpClient.get(coverUrl).readRawBytes()
+            val bytes = coverHttpClient.get(imageUrl).readRawBytes()
             val bmp = withContext(Dispatchers.Default) { decodeImageBitmap(bytes) }
             if (bmp != null) {
-                TripCoverCache.put(coverUrl, bmp)
+                TripCoverCache.put(imageUrl, bmp)
                 remoteBitmap = bmp
             }
         }
@@ -86,22 +118,24 @@ fun TripCoverBackground(
         Box(modifier = modifier) {
             Image(
                 bitmap = activeBitmap,
-                contentDescription = "Обложка поездки",
+                contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Black.copy(alpha = 0.22f),
-                                Color.Black.copy(alpha = 0.56f)
+            if (showDarkScrim) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.22f),
+                                    Color.Black.copy(alpha = 0.56f)
+                                )
                             )
                         )
-                    )
-            )
+                )
+            }
         }
     }
 }

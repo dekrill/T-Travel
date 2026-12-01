@@ -196,6 +196,7 @@ data class ExpenseOperationUi(
     val disputeReason: String? = null,
     val address: String? = null,
     val receiptAttached: Boolean = false,
+    val receiptUrl: String? = null,
     val logoKey: String? = null,
     val splits: List<ParticipantShareUi> = emptyList()
 )

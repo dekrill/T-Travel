@@ -95,9 +95,25 @@ class TTravelRepository(
     suspend fun fetchFriends(): Result<List<UserProfileDto>> = runCatching {
         val uid = checkNotNull(currentUserId()) { "Not signed in" }
         val friendships = client.postgrest.from("friendships")
-            .select { filter { eq("user_id", uid) } }
+            .select {
+                filter {
+                    or {
+                        eq("user_id", uid)
+                        eq("friend_id", uid)
+                    }
+                }
+            }
             .decodeList<FriendshipDto>()
-        val friendIds = friendships.map { it.friendId }.distinct()
+        val friendIds = friendships
+            .mapNotNull { row ->
+                when (uid) {
+                    row.userId -> row.friendId
+                    row.friendId -> row.userId
+                    else -> null
+                }
+            }
+            .filter { it != uid }
+            .distinct()
         if (friendIds.isEmpty()) return@runCatching emptyList()
 
         client.postgrest.from("users")
@@ -352,9 +368,38 @@ class TTravelRepository(
 
     suspend fun fetchExpenseSplits(expenseIds: List<String>): Result<List<ExpenseSplitDto>> = runCatching {
         if (expenseIds.isEmpty()) return@runCatching emptyList()
-        client.postgrest.from("expense_splits")
-            .select { filter { isIn("expense_id", expenseIds) } }
-            .decodeList<ExpenseSplitDto>()
+        val remoteIds = expenseIds.filterNot { it.startsWith("pending-") }
+        val remoteSplits = if (remoteIds.isNotEmpty()) {
+            client.postgrest.from("expense_splits")
+                .select { filter { isIn("expense_id", remoteIds) } }
+                .decodeList<ExpenseSplitDto>()
+        } else {
+            emptyList()
+        }
+
+        val pendingIds = expenseIds.filter { it.startsWith("pending-") }.toSet()
+        val pendingSplits = if (pendingIds.isNotEmpty()) {
+            offlineStore.getPendingOperations()
+                .asSequence()
+                .filter { it.type == OperationType.CREATE_EXPENSE }
+                .mapNotNull { it.expensePayload }
+                .filter { "pending-${it.idempotencyKey}" in pendingIds }
+                .flatMap { rpc ->
+                    val expId = "pending-${rpc.idempotencyKey}"
+                    rpc.splits.map { s ->
+                        ExpenseSplitDto(
+                            expenseId = expId,
+                            userId = s.userId,
+                            shareAmountKopecks = s.shareAmountKopecks
+                        )
+                    }.asSequence()
+                }
+                .toList()
+        } else {
+            emptyList()
+        }
+
+        remoteSplits + pendingSplits
     }
 
     /**
@@ -406,44 +451,128 @@ class TTravelRepository(
         )
 
         return runCatching {
-            val remoteId = client.postgrest.rpc(
-                function = "create_expense_with_splits",
-                parameters = json.encodeToJsonElement(payload).jsonObject
-            ).decodeAs<String>()
+            val remoteId = runCatching {
+                client.postgrest.rpc(
+                    function = "create_expense_with_splits",
+                    parameters = json.encodeToJsonElement(payload).jsonObject
+                ).decodeAs<String>()
+            }.getOrElse {
+                val inserted = client.postgrest.from("expenses")
+                    .insert(
+                        ExpenseDto(
+                            tripId = tripId,
+                            paidByUserId = paidByUserId,
+                            cardId = cardId,
+                            paymentType = paymentType,
+                            merchantName = merchantName,
+                            category = category,
+                            address = address,
+                            totalAmountKopecks = totalAmountKopecks,
+                            splitAmountKopecks = splitAmountKopecks,
+                            cashbackKopecks = cashbackKopecks,
+                            splitMode = splitMode,
+                            isShared = splits.isNotEmpty(),
+                            receiptUrl = receiptUrl,
+                            occurredAt = occurredAt,
+                            idempotencyKey = idempotencyKey
+                        )
+                    ) { select() }
+                    .decodeSingle<ExpenseDto>()
+                val insertedId = checkNotNull(inserted.id) { "Не удалось сохранить трату" }
+                if (splits.isNotEmpty()) {
+                    val splitRows = splits.map { split ->
+                        ExpenseSplitDto(
+                            expenseId = insertedId,
+                            userId = split.userId,
+                            shareAmountKopecks = split.shareAmountKopecks
+                        )
+                    }
+                    client.postgrest.from("expense_splits").insert(splitRows)
+                }
+                insertedId
+            }
             offlineStore.removeOperation(idempotencyKey)
             remoteId
         }
     }
 
-    suspend fun disputeExpense(expenseId: String, reason: String): Result<Unit> = runCatching {
-        val uid = checkNotNull(currentUserId()) { "Not signed in" }
-        client.postgrest.from("expenses").update(
+    suspend fun attachReceiptToExpense(expenseId: String, receiptUrl: String): Result<Unit> = runCatching {
+        val rows = client.postgrest.from("expenses").update(
             {
-                set("status", "disputed")
-                set("dispute_reason", reason)
-                set("disputed_by", uid)
+                set("receipt_url", receiptUrl)
             }
         ) {
             filter { eq("id", expenseId) }
+            select()
+        }.decodeList<ExpenseDto>()
+        check(rows.isNotEmpty()) { "Не удалось привязать чек к трате в БД" }
+    }
+
+    suspend fun updateExpenseSplits(
+        expenseId: String,
+        splitAmountKopecks: Long,
+        splitMode: String,
+        splits: List<SplitInputDto>
+    ): Result<Unit> = runCatching {
+        client.postgrest.from("expenses").update(
+            {
+                set("split_amount_kopecks", splitAmountKopecks)
+                set("split_mode", splitMode)
+                set("is_shared", splits.isNotEmpty())
+            }
+        ) {
+            filter { eq("id", expenseId) }
+        }
+        client.postgrest.from("expense_splits").delete {
+            filter { eq("expense_id", expenseId) }
+        }
+        if (splits.isNotEmpty()) {
+            val rows = splits.map { split ->
+                ExpenseSplitDto(
+                    expenseId = expenseId,
+                    userId = split.userId,
+                    shareAmountKopecks = split.shareAmountKopecks
+                )
+            }
+            client.postgrest.from("expense_splits").insert(rows)
         }
     }
 
-    suspend fun resolveDispute(expenseId: String): Result<Unit> = runCatching {
-        client.postgrest.from("expenses").update(
-            {
-                set("status", "active")
-                set("dispute_reason", null as String?)
+    suspend fun fetchExpensesForTrips(tripIds: List<String>): Result<List<ExpenseDto>> = runCatching {
+        val unique = tripIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return@runCatching emptyList()
+        client.postgrest.from("expenses")
+            .select {
+                filter { isIn("trip_id", unique) }
+                order("occurred_at", Order.DESCENDING)
             }
-        ) {
-            filter { eq("id", expenseId) }
-        }
+            .decodeList<ExpenseDto>()
+    }
+
+    suspend fun fetchSettlementsForTrips(tripIds: List<String>): Result<List<SettlementDto>> = runCatching {
+        val unique = tripIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return@runCatching emptyList()
+        client.postgrest.from("settlements")
+            .select {
+                filter { isIn("trip_id", unique) }
+                order("created_at", Order.DESCENDING)
+            }
+            .decodeList<SettlementDto>()
     }
 
     suspend fun uploadReceipt(tripId: String, expenseId: String, imageBytes: ByteArray): Result<String> = runCatching {
-        val path = "$tripId/$expenseId.jpg"
-        val bucket = client.storage.from("receipts")
-        bucket.upload(path, imageBytes) { upsert = true }
-        bucket.publicUrl(path)
+        val uniqueSuffix = kotlin.random.Random.nextInt(100000, 999999)
+        val path = "$tripId/${expenseId}_$uniqueSuffix.jpg"
+        runCatching {
+            val bucket = client.storage.from("receipts")
+            bucket.upload(path, imageBytes) { upsert = true }
+            bucket.publicUrl(path)
+        }.getOrElse {
+            val fallbackBucket = client.storage.from("trip-covers")
+            val fallbackPath = "receipts/$path"
+            fallbackBucket.upload(fallbackPath, imageBytes) { upsert = true }
+            fallbackBucket.publicUrl(fallbackPath)
+        }
     }
 
     suspend fun fetchSettlements(tripId: String): Result<List<SettlementDto>> = runCatching {

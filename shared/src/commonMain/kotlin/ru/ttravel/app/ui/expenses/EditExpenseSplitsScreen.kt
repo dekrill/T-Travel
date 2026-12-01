@@ -61,7 +61,7 @@ fun EditExpenseSplitsScreen(
     }
     val enteredSumKopecks = parsedShares.sumOf { it.shareKopecks }
     val diffKopecks = totalSplitAmountKopecks - enteredSumKopecks
-    val isValidSum = enteredSumKopecks == totalSplitAmountKopecks && totalSplitAmountKopecks > 0L
+    val isValidSum = enteredSumKopecks > 0L && enteredSumKopecks <= totalSplitAmountKopecks && totalSplitAmountKopecks > 0L
 
     Column(
         modifier = Modifier
@@ -161,7 +161,7 @@ fun EditExpenseSplitsScreen(
                                 onValueChange = { next ->
                                     shareInputs[share.participant.id] = next
                                 },
-                                isError = !isValidSum
+                                isError = enteredSumKopecks > totalSplitAmountKopecks
                             )
                         }
                     }
@@ -169,25 +169,30 @@ fun EditExpenseSplitsScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                if (diffKopecks == 0L) {
-                    AmountText(
-                        text = "Сумма распределена полностью",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TGreen
-                    )
-                } else {
-                    val hint = if (diffKopecks > 0L) {
-                        "Осталось распределить: ${formatKopecks(diffKopecks)}"
-                    } else {
-                        "Превышение на: ${formatKopecks(-diffKopecks)}"
+                when {
+                    diffKopecks == 0L -> {
+                        AmountText(
+                            text = "Сумма распределена полностью",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TGreen
+                        )
                     }
-                    AmountText(
-                        text = hint,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TRed
-                    )
+                    diffKopecks > 0L -> {
+                        AmountText(
+                            text = "Не распределено: ${formatKopecks(diffKopecks)}",
+                            fontSize = 13.sp,
+                            color = TSecondaryText
+                        )
+                    }
+                    else -> {
+                        AmountText(
+                            text = "Превышение на: ${formatKopecks(-diffKopecks)}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TRed
+                        )
+                    }
                 }
             }
 

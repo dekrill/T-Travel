@@ -68,7 +68,6 @@ import ru.ttravel.app.theme.TLightGray
 import ru.ttravel.app.theme.TRed
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TYellow
-import ru.ttravel.app.ui.media.rememberGalleryImagePicker
 
 @Composable
 fun CreateTripScreen(
@@ -81,8 +80,6 @@ fun CreateTripScreen(
     selectedPeriodDisplay: String,
     startDate: String,
     endDate: String,
-    coverBytes: ByteArray? = null,
-    onCoverBytesChange: (ByteArray?) -> Unit = {},
     onBackClick: () -> Unit,
     onOpenCountryPicker: () -> Unit,
     onOpenDatesPicker: () -> Unit,
@@ -95,7 +92,6 @@ fun CreateTripScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val clipboardManager = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val openCoverPicker = rememberGalleryImagePicker { bytes -> onCoverBytesChange(bytes) }
 
     val titleFocusRequester = remember { FocusRequester() }
     val budgetFocusRequester = remember { FocusRequester() }
@@ -424,14 +420,6 @@ fun CreateTripScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            TripCoverPickerSection(
-                coverUrl = null,
-                localPreviewBytes = coverBytes,
-                onPickCoverClick = openCoverPicker
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
             TripCardPlaceholderSection()
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -485,11 +473,6 @@ fun CreateTripScreen(
                             val tripId = createdTrip.id
                             if (tripId != null && selectedFriendIds.isNotEmpty()) {
                                 repository.addMembersToTrip(tripId, selectedFriendIds.toList())
-                            }
-                            if (tripId != null && coverBytes != null) {
-                                repository.uploadTripCover(tripId, coverBytes).onSuccess { url ->
-                                    repository.updateTripCover(tripId, url)
-                                }
                             }
                             isSubmitting = false
                             onTripCreated()

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,13 +34,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import ru.ttravel.app.data.model.CardDto
 import ru.ttravel.app.theme.TBlack
@@ -55,13 +51,11 @@ import ru.ttravel.app.theme.TYellow
 import ru.ttravel.app.ui.components.TBackTopBar
 import ru.ttravel.app.ui.components.TPrimaryButton
 import ru.ttravel.app.ui.components.formatRubles
+import ru.ttravel.app.ui.expenses.TTravelBottomTabBar
 import ttravel.shared.generated.resources.Res
 import ttravel.shared.generated.resources.card_black
 import ttravel.shared.generated.resources.card_debit
 import ttravel.shared.generated.resources.card_money
-import ttravel.shared.generated.resources.ic_t_shield
-import ttravel.shared.generated.resources.ic_tab_payments
-import ttravel.shared.generated.resources.ic_tab_trips
 import ttravel.shared.generated.resources.travel_card_gold
 import ttravel.shared.generated.resources.travel_card_leather
 import ttravel.shared.generated.resources.travel_card_silver
@@ -265,11 +259,15 @@ fun SelectTravelCardScreen(
         }
 
         // Нижняя панель навигации
-        CardsBottomNavigationBar(
-            selectedTab = 0,
-            onHomeTabClick = onHomeTabClick,
-            onTripsTabClick = onTripsTabClick,
-            onPaymentsTabClick = onPaymentsTabClick
+        TTravelBottomTabBar(
+            selectedTabIndex = 0,
+            onTabSelected = { tab ->
+                when (tab) {
+                    0 -> onHomeTabClick()
+                    1 -> onTripsTabClick()
+                    else -> onPaymentsTabClick()
+                }
+            }
         )
     }
 }
@@ -412,90 +410,6 @@ fun CardMiniArtwork(
                     .padding(start = 5.dp, bottom = 3.dp)
             )
         }
-    }
-}
-
-@Composable
-private fun CardsBottomNavigationBar(
-    selectedTab: Int,
-    onHomeTabClick: () -> Unit,
-    onTripsTabClick: () -> Unit,
-    onPaymentsTabClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = TWhite,
-        shadowElevation = 8.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            CardsBottomTabItem(
-                label = "Главная",
-                iconRes = Res.drawable.ic_t_shield,
-                selected = selectedTab == 0,
-                isBrandLogo = true,
-                onClick = onHomeTabClick
-            )
-            CardsBottomTabItem(
-                label = "Поездки",
-                iconRes = Res.drawable.ic_tab_trips,
-                selected = selectedTab == 1,
-                onClick = onTripsTabClick
-            )
-            CardsBottomTabItem(
-                label = "Платежи",
-                iconRes = Res.drawable.ic_tab_payments,
-                selected = selectedTab == 2,
-                onClick = onPaymentsTabClick
-            )
-        }
-    }
-}
-
-@Composable
-private fun CardsBottomTabItem(
-    label: String,
-    iconRes: DrawableResource,
-    selected: Boolean,
-    isBrandLogo: Boolean = false,
-    onClick: () -> Unit
-) {
-    val color = if (selected) TPurple else TSecondaryText
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (isBrandLogo) {
-            Image(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                contentScale = ContentScale.Fit,
-                colorFilter = if (selected) null else ColorFilter.tint(TSecondaryText),
-                modifier = Modifier.size(22.dp)
-            )
-        } else {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                tint = color,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = color
-        )
     }
 }
 

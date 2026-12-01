@@ -358,7 +358,7 @@ fun TripCoverPickerSection(
     }
 }
 
-private fun hatFromCode(code: String?): CountryHat = when (code) {
+internal fun hatFromCode(code: String?): CountryHat = when (code) {
     "hat_thailand" -> CountryHat.THAILAND
     "hat_japan" -> CountryHat.JAPAN
     "hat_china" -> CountryHat.CHINA

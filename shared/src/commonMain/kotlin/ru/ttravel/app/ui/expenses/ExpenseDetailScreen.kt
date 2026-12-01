@@ -38,16 +38,14 @@ import ru.ttravel.app.theme.TGreen
 import ru.ttravel.app.theme.TGreenSoft
 import ru.ttravel.app.theme.TLightGray
 import ru.ttravel.app.theme.TRed
-import ru.ttravel.app.theme.TRedSoft
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TSurfaceBg
 import ru.ttravel.app.theme.TTravelTheme
 import ru.ttravel.app.theme.TWhite
 import ru.ttravel.app.ui.components.TAvatar
 import ru.ttravel.app.ui.components.TBackTopBar
-import ru.ttravel.app.ui.components.TDangerSoftButton
 import ru.ttravel.app.ui.components.TPrimaryButton
-import ru.ttravel.app.ui.components.TSecondaryButton
+import ru.ttravel.app.ui.media.ReceiptImagePreview
 import kotlin.math.abs
 
 private val CashbackPillDark = Color(0xFF3C3C40)
@@ -64,8 +62,9 @@ fun ExpenseDetailScreen(
     onEditSplitsClick: () -> Unit = {},
     onUploadReceiptClick: () -> Unit = {},
     onCardHelpClick: () -> Unit = {},
-    onDisputeClick: (() -> Unit)? = null,
-    onResolveDisputeClick: (() -> Unit)? = null,
+    localReceiptPreviewBytes: ByteArray? = null,
+    isUploadingReceipt: Boolean = false,
+    receiptStatusMessage: String? = null,
     onTabSelected: (Int) -> Unit = {}
 ) {
     Column(
@@ -151,39 +150,6 @@ fun ExpenseDetailScreen(
                     fontWeight = FontWeight.Bold,
                     color = TBlack
                 )
-            }
-
-            if (operation.status == ExpenseStatus.DISPUTED) {
-                Spacer(modifier = Modifier.height(14.dp))
-                ElevatedInfoCard(
-                    backgroundColor = TRedSoft,
-                    shadowElevation = 0.dp,
-                    cornerRadius = 16.dp,
-                    contentPadding = 14.dp
-                ) {
-                    Text(
-                        text = "Трата оспорена и временно не учитывается во взаиморасчётах",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TRed
-                    )
-                    if (!operation.disputeReason.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = operation.disputeReason,
-                            fontSize = 13.sp,
-                            color = TDarkGray
-                        )
-                    }
-                    if (onResolveDisputeClick != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        TSecondaryButton(
-                            text = "Снять спор",
-                            onClick = onResolveDisputeClick,
-                            height = 44.dp
-                        )
-                    }
-                }
             }
 
             if (operation.cashbackKopecks > 0L) {
@@ -307,66 +273,67 @@ fun ExpenseDetailScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            ElevatedInfoCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (operation.paymentType == ExpensePaymentType.CASH) {
-                            "Наличный расчёт"
-                        } else {
-                            "Покупка по карте"
-                        },
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TBlack,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "Справка",
-                        fontSize = 14.sp,
-                        color = TSecondaryText,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onCardHelpClick)
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                    )
-                }
-
+            if (operation.paymentType != ExpensePaymentType.CASH) {
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TripCardThumbnail(
-                        last4 = operation.cardLast4,
-                        isTravelCard = "travel" in operation.cardTitle.lowercase()
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column {
+                ElevatedInfoCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = operation.cardTitle,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TBlack
+                            text = "Покупка по карте",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TBlack,
+                            modifier = Modifier.weight(1f)
                         )
-                        if (operation.cardBalanceKopecks != null) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            AmountText(
-                                text = formatKopecks(operation.cardBalanceKopecks),
-                                fontSize = 13.sp,
-                                color = TSecondaryText
+                        Text(
+                            text = "Справка",
+                            fontSize = 14.sp,
+                            color = TSecondaryText,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onCardHelpClick)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TripCardThumbnail(
+                            last4 = operation.cardLast4,
+                            isTravelCard = "travel" in operation.cardTitle.lowercase()
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = operation.cardTitle,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TBlack
                             )
+                            if (operation.cardBalanceKopecks != null) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                AmountText(
+                                    text = formatKopecks(operation.cardBalanceKopecks),
+                                    fontSize = 13.sp,
+                                    color = TSecondaryText
+                                )
+                            }
                         }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+
+            val hasReceiptVisual = !operation.receiptUrl.isNullOrBlank() || localReceiptPreviewBytes != null
+            val isReceiptReady = operation.receiptAttached || hasReceiptVisual
 
             ElevatedInfoCard {
                 Text(
@@ -377,16 +344,27 @@ fun ExpenseDetailScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (operation.receiptAttached) {
+                    text = if (isReceiptReady) {
                         "Чек прикреплён и доступен всем участникам поездки"
                     } else {
                         "Прикрепите чек, чтобы все участники поездки были в курсе расходов"
                     },
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
-                    color = if (operation.receiptAttached) TGreen else TDarkGray
+                    color = if (isReceiptReady) TGreen else TDarkGray
                 )
-                if (operation.receiptAttached) {
+                if (hasReceiptVisual) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ReceiptImagePreview(
+                        receiptUrl = operation.receiptUrl,
+                        localPreviewBytes = localReceiptPreviewBytes,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(TLightGray)
+                    )
+                } else if (isReceiptReady) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
@@ -402,9 +380,18 @@ fun ExpenseDetailScreen(
                         )
                     }
                 }
+                if (!receiptStatusMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = receiptStatusMessage,
+                        fontSize = 13.sp,
+                        color = if (receiptStatusMessage.startsWith("Не удалось")) TRed else TGreen
+                    )
+                }
                 Spacer(modifier = Modifier.height(16.dp))
                 TPrimaryButton(
-                    text = if (operation.receiptAttached) "Заменить фото" else "Загрузить фото",
+                    text = if (isReceiptReady) "Заменить фото" else "Загрузить фото",
+                    isLoading = isUploadingReceipt,
                     onClick = onUploadReceiptClick
                 )
             }
@@ -441,15 +428,6 @@ fun ExpenseDetailScreen(
                         )
                     }
                 }
-            }
-
-            if (onDisputeClick != null && operation.status != ExpenseStatus.DISPUTED) {
-                Spacer(modifier = Modifier.height(14.dp))
-                TDangerSoftButton(
-                    text = "Оспорить трату",
-                    onClick = onDisputeClick,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
 
             Spacer(modifier = Modifier.height(22.dp))

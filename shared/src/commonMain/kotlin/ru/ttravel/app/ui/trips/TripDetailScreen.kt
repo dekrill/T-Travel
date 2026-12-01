@@ -1,6 +1,5 @@
 package ru.ttravel.app.ui.trips
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,8 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -47,7 +43,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import ru.ttravel.app.data.model.CardDto
 import ru.ttravel.app.data.model.ExpenseDto
@@ -68,14 +63,12 @@ import ru.ttravel.app.theme.TRedSoft
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TWhite
 import ru.ttravel.app.ui.components.formatRubles
+import ru.ttravel.app.ui.expenses.TTravelBottomTabBar
 import ru.ttravel.app.ui.media.TripCoverBackground
 import ru.ttravel.app.ui.media.rememberGalleryImagePicker
 import ttravel.shared.generated.resources.Res
 import ttravel.shared.generated.resources.ic_gallery
 import ttravel.shared.generated.resources.ic_settings
-import ttravel.shared.generated.resources.ic_t_shield
-import ttravel.shared.generated.resources.ic_tab_payments
-import ttravel.shared.generated.resources.ic_tab_trips
 
 private val HeaderPurple = Color(0xFF8A3FFC)
 
@@ -87,6 +80,7 @@ fun TripDetailScreen(
     onBackClick: () -> Unit,
     onEditTripClick: () -> Unit,
     onTripUpdated: (TripDto) -> Unit = {},
+    onExpenseClick: (ExpenseDto, List<ExpenseSplitDto>, Map<String, UserProfileDto>, Map<String, CardDto>) -> Unit = { _, _, _, _ -> },
     onSelectBottomTab: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -561,7 +555,8 @@ fun TripDetailScreen(
                                     ExpenseFeedRow(
                                         expense = expense,
                                         userDeltaKopecks = userDeltaKopecks,
-                                        paymentLabel = paymentLabel
+                                        paymentLabel = paymentLabel,
+                                        onClick = { onExpenseClick(expense, splits, usersById, cardsById) }
                                     )
                                 }
                             }
@@ -573,34 +568,12 @@ fun TripDetailScreen(
             }
 
             // Нижний таб-бар как на макете
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(TWhite)
-                    .navigationBarsPadding()
-                    .padding(vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                TripDetailBottomTab(
-                    label = "Главная",
-                    iconRes = Res.drawable.ic_t_shield,
-                    selected = false,
-                    isBrandLogo = true,
-                    onClick = { onSelectBottomTab(0) }
-                )
-                TripDetailBottomTab(
-                    label = "Поездки",
-                    iconRes = Res.drawable.ic_tab_trips,
-                    selected = true,
-                    onClick = onBackClick
-                )
-                TripDetailBottomTab(
-                    label = "Платежи",
-                    iconRes = Res.drawable.ic_tab_payments,
-                    selected = false,
-                    onClick = { onSelectBottomTab(2) }
-                )
-            }
+            TTravelBottomTabBar(
+                selectedTabIndex = 1,
+                onTabSelected = { tab ->
+                    if (tab == 1) onBackClick() else onSelectBottomTab(tab)
+                }
+            )
         }
 
         SnackbarHost(
@@ -655,7 +628,8 @@ private fun StatTile(
 private fun ExpenseFeedRow(
     expense: ExpenseDto,
     userDeltaKopecks: Long,
-    paymentLabel: String
+    paymentLabel: String,
+    onClick: () -> Unit
 ) {
     val isDisputed = expense.status == "disputed"
     val isPending = expense.id?.startsWith("pending-") == true
@@ -663,30 +637,23 @@ private fun ExpenseFeedRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (isDisputed) {
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(TRedSoft)
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                } else {
-                    Modifier
-                }
-            ),
+            .clip(RoundedCornerShape(14.dp))
+            .padding(vertical = 2.dp)
+            .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(if (isDisputed) TRed.copy(alpha = 0.14f) else TLightGray),
+                .background(TLightGray),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = expense.merchantName.take(2).uppercase(),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isDisputed) TRed else TBlack
+                color = TBlack
             )
         }
 
@@ -700,15 +667,7 @@ private fun ExpenseFeedRow(
                     fontWeight = FontWeight.SemiBold,
                     color = TBlack
                 )
-                if (isDisputed) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Спорный",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TRed
-                    )
-                } else if (isPending) {
+                if (isPending) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Офлайн",
@@ -758,48 +717,6 @@ private fun ExpenseFeedRow(
                 color = TSecondaryText
             )
         }
-    }
-}
-
-@Composable
-private fun TripDetailBottomTab(
-    label: String,
-    iconRes: DrawableResource,
-    selected: Boolean,
-    isBrandLogo: Boolean = false,
-    onClick: () -> Unit
-) {
-    val color = if (selected) TPurple else TSecondaryText
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (isBrandLogo) {
-            Image(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                contentScale = ContentScale.Fit,
-                colorFilter = if (selected) null else ColorFilter.tint(TSecondaryText),
-                modifier = Modifier.size(22.dp)
-            )
-        } else {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                tint = color,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = color
-        )
     }
 }
 

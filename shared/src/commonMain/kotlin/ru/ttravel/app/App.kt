@@ -4,17 +4,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.ttravel.app.data.model.CardDto
 import ru.ttravel.app.data.model.CountryDto
+import ru.ttravel.app.data.model.ExpenseDto
+import ru.ttravel.app.data.model.SplitInputDto
 import ru.ttravel.app.data.model.TripDto
 import ru.ttravel.app.data.model.UserProfileDto
 import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.TTravelTheme
+import ru.ttravel.app.ui.media.rememberGalleryImagePicker
 import ru.ttravel.app.ui.cards.SelectTravelCardScreen
 import ru.ttravel.app.ui.cards.TravelCardDesign
 import ru.ttravel.app.ui.cards.TravelCardDesignScreen
@@ -32,9 +37,10 @@ import ru.ttravel.app.ui.qr.QrScannerScreen
 import ru.ttravel.app.ui.expenses.CardSplitAmountScreen
 import ru.ttravel.app.ui.expenses.CashExpenseAmountScreen
 import ru.ttravel.app.ui.expenses.EditExpenseSplitsScreen
+import ru.ttravel.app.ui.expenses.ExpenseDbMapper
 import ru.ttravel.app.ui.expenses.ExpenseDetailScreen
-import ru.ttravel.app.ui.expenses.ExpenseModels
 import ru.ttravel.app.ui.expenses.ExpenseOperationUi
+import ru.ttravel.app.ui.expenses.ExpensePreviewSamples
 import ru.ttravel.app.ui.expenses.ParticipantShareUi
 import ru.ttravel.app.ui.expenses.SelectOperationToSplitScreen
 import ru.ttravel.app.ui.expenses.SplitManualSharesScreen
@@ -45,6 +51,7 @@ import ru.ttravel.app.ui.expenses.SplitSuccessScreen
 import ru.ttravel.app.ui.expenses.TripOperationsScreen
 import ru.ttravel.app.ui.expenses.TripParticipantUi
 import ru.ttravel.app.ui.expenses.TripSummaryHeaderUi
+import ru.ttravel.app.ui.expenses.splitKopecksEqually
 import ru.ttravel.app.ui.payments.PaymentCardUi
 import ru.ttravel.app.ui.payments.PaymentFeedItemUi
 import ru.ttravel.app.ui.payments.PaymentsScreen
@@ -107,7 +114,6 @@ fun App() {
     var tripPeriodDisplay by remember { mutableStateOf("") }
     var tripStartDate by remember { mutableStateOf("") }
     var tripEndDate by remember { mutableStateOf("") }
-    var tripCoverBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     // Выбранная поездка и черновик её редактирования
     var selectedTrip by remember { mutableStateOf<TripDto?>(null) }
@@ -129,18 +135,25 @@ fun App() {
     val coroutineScope = rememberCoroutineScope()
 
     // --- Expenses state ---
-    // Текущая просматриваемая операция
+    // Текущая просматриваемая операция и её DTO из БД
     var selectedOperation by remember { mutableStateOf<ExpenseOperationUi?>(null) }
+    var selectedExpenseDto by remember { mutableStateOf<ExpenseDto?>(null) }
+    var expenseDetailReturnRoute by remember { mutableStateOf(AppRoute.TRIP_DETAIL) }
     // Операция, которую делим (для SelectOperationToSplit → CardSplitAmount/CashExpenseAmount)
     var splitSourceOperation by remember { mutableStateOf<ExpenseOperationUi?>(null) }
+    var splitSourceExpenseDto by remember { mutableStateOf<ExpenseDto?>(null) }
+    var splitAmountBackRoute by remember { mutableStateOf(AppRoute.SELECT_OPERATION_TO_SPLIT) }
     // Сумма, подтверждённая на экране суммы разделения
     var splitAmountKopecks by remember { mutableStateOf(0L) }
-    // Участники поездки (демо), используются в SplitParticipants
+    var cashReceiptBytes by remember { mutableStateOf<ByteArray?>(null) }
+    val tripUnsplitOperations = remember { mutableStateListOf<ExpenseOperationUi>() }
+    val unsplitExpenseDtoById = remember { mutableStateMapOf<String, ExpenseDto>() }
+    // Участники поездки для деления траты (загружаются из БД)
     val splitParticipants = remember {
         mutableStateListOf(
-            TripParticipantUi(id = "u1", name = "Кирилл", avatarLabel = "К"),
-            TripParticipantUi(id = "u2", name = "Полина", avatarLabel = "П"),
-            TripParticipantUi(id = "u3", name = "Ева", avatarLabel = "Е")
+            ExpensePreviewSamples.kirill,
+            ExpensePreviewSamples.polina,
+            ExpensePreviewSamples.eva
         )
     }
     // Режим разделения и origin для SplitSuccess
@@ -149,18 +162,210 @@ fun App() {
     // Участники, выбранные на SplitParticipants
     var selectedParticipants by remember { mutableStateOf<List<TripParticipantUi>>(emptyList()) }
 
+    var localReceiptPreviewBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var isUploadingReceipt by remember { mutableStateOf(false) }
+    var receiptStatusMessage by remember { mutableStateOf<String?>(null) }
+
+    val cashReceiptPicker = rememberGalleryImagePicker { bytes ->
+        cashReceiptBytes = bytes
+    }
+    val detailReceiptPicker = rememberGalleryImagePicker { bytes ->
+        val tripId = selectedTrip?.id
+        val op = selectedOperation
+        val expenseId = selectedExpenseDto?.id ?: op?.id
+        if (!tripId.isNullOrBlank() && !expenseId.isNullOrBlank() && op != null) {
+            if (expenseId.startsWith("pending-")) {
+                receiptStatusMessage = "Не удалось привязать чек: трата ещё не синхронизирована"
+                return@rememberGalleryImagePicker
+            }
+            localReceiptPreviewBytes = bytes
+            isUploadingReceipt = true
+            receiptStatusMessage = null
+            coroutineScope.launch {
+                repository.uploadReceipt(tripId, expenseId, bytes).onSuccess { url ->
+                    repository.attachReceiptToExpense(expenseId, url).onSuccess {
+                        isUploadingReceipt = false
+                        selectedOperation = op.copy(receiptAttached = true, receiptUrl = url)
+                        selectedExpenseDto = selectedExpenseDto?.copy(receiptUrl = url)
+                        receiptStatusMessage = "Фото чека сохранено"
+                        tripDetailRefreshKey++
+                    }.onFailure { err ->
+                        isUploadingReceipt = false
+                        receiptStatusMessage = "Не удалось привязать чек: ${err.message?.lineSequence()?.firstOrNull()?.take(80).orEmpty()}"
+                    }
+                }.onFailure { err ->
+                    isUploadingReceipt = false
+                    localReceiptPreviewBytes = null
+                    receiptStatusMessage = "Не удалось загрузить чек: ${err.message?.lineSequence()?.firstOrNull()?.take(80).orEmpty()}"
+                }
+            }
+        }
+    }
+
     // --- Payments state ---
-    // Демо-карты для TransferDebt
     val paymentCards = remember {
         mutableStateListOf(
             PaymentCardUi(id = "pc1", title = "T-travel", last4 = "1345", balanceKopecks = 4_752_300L, isTravelCard = true),
             PaymentCardUi(id = "pc2", title = "Black", last4 = "2846", balanceKopecks = 5_219_800L, isTravelCard = false)
         )
     }
-    // Данные перевода (для TransferReceipt)
+    var paymentsTotalSpentKopecks by remember { mutableStateOf(0L) }
+    var paymentsTotalTransfersKopecks by remember { mutableStateOf(0L) }
+    val paymentsFeedItems = remember { mutableStateListOf<PaymentFeedItemUi>() }
+    val paymentTransferTargetById = remember { mutableStateMapOf<String, Pair<String, String>>() }
     var transferAmountKopecks by remember { mutableStateOf(0L) }
     var transferCard by remember { mutableStateOf<PaymentCardUi?>(null) }
     var transferRecipientName by remember { mutableStateOf("") }
+    var transferTripId by remember { mutableStateOf<String?>(null) }
+    var transferRecipientId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(currentRoute, selectedTrip?.id, tripDetailRefreshKey) {
+        val trip = selectedTrip
+        val tripId = trip?.id
+        val inExpenseFlow = currentRoute in setOf(
+            AppRoute.SELECT_OPERATION_TO_SPLIT,
+            AppRoute.CARD_SPLIT_AMOUNT,
+            AppRoute.CASH_EXPENSE_AMOUNT,
+            AppRoute.SPLIT_PARTICIPANTS,
+            AppRoute.SPLIT_MANUAL_SHARES,
+            AppRoute.EXPENSE_DETAIL,
+            AppRoute.EDIT_EXPENSE_SPLITS
+        )
+        if (!inExpenseFlow || !repository.isBackendConfigured || tripId.isNullOrBlank()) return@LaunchedEffect
+
+        val currentUid = repository.currentUserId()
+        val members = repository.fetchTripMembers(tripId).getOrDefault(emptyList())
+        val organizerId = members.firstOrNull { it.systemRole == "organizer" }?.userId ?: trip.createdBy
+        val memberIds = buildSet {
+            add(trip.createdBy)
+            members.forEach { add(it.userId) }
+        }.toList()
+        val users = repository.fetchUsersByIds(memberIds).getOrDefault(emptyList())
+        val memberByUserId = members.associateBy { it.userId }
+        val allParticipants = users.map { profile ->
+            ExpenseDbMapper.toTripParticipantUi(profile, memberByUserId[profile.id], organizerId)
+        }
+        val otherParticipants = allParticipants.filter { it.id != currentUid }
+        val resolvedParticipants = otherParticipants.ifEmpty { allParticipants }
+        if (resolvedParticipants.isNotEmpty()) {
+            splitParticipants.clear()
+            splitParticipants.addAll(resolvedParticipants)
+        }
+
+        if (currentRoute == AppRoute.SELECT_OPERATION_TO_SPLIT) {
+            val loadedExpenses = repository.fetchTripExpenses(tripId).getOrDefault(emptyList())
+            val expIds = loadedExpenses.mapNotNull { it.id }.filterNot { it.startsWith("pending-") }
+            val loadedSplits = repository.fetchExpenseSplits(expIds).getOrDefault(emptyList())
+                .groupBy { it.expenseId }
+            val loadedCards = repository.fetchCards().getOrDefault(emptyList())
+                .mapNotNull { c -> c.id?.let { it to c } }.toMap()
+            val participantsById = allParticipants.associateBy { it.id }
+
+            unsplitExpenseDtoById.clear()
+            tripUnsplitOperations.clear()
+            loadedExpenses
+                .filter { exp ->
+                    exp.paymentType == "card" &&
+                        !exp.isShared &&
+                        loadedSplits[exp.id].isNullOrEmpty()
+                }
+                .forEach { exp ->
+                    val uiOp = ExpenseDbMapper.toExpenseOperationUi(
+                        expense = exp,
+                        splits = emptyList(),
+                        participantsById = participantsById,
+                        cardsById = loadedCards,
+                        currentUserId = currentUid
+                    )
+                    unsplitExpenseDtoById[uiOp.id] = exp
+                    tripUnsplitOperations.add(uiOp)
+                }
+        }
+    }
+
+    LaunchedEffect(currentRoute, tripsRefreshKey) {
+        if ((currentRoute == AppRoute.PAYMENTS || currentRoute == AppRoute.TRANSFER_DEBT) && repository.isBackendConfigured) {
+            val currentUid = repository.currentUserId()
+            val trips = repository.fetchTrips().getOrDefault(emptyList())
+            val tripIds = trips.mapNotNull { it.id }
+            val expenses = repository.fetchExpensesForTrips(tripIds).getOrDefault(emptyList())
+            val settlements = repository.fetchSettlementsForTrips(tripIds).getOrDefault(emptyList())
+            val userIds = buildSet {
+                expenses.forEach { add(it.paidByUserId) }
+                settlements.forEach {
+                    add(it.fromUserId)
+                    add(it.toUserId)
+                }
+            }.toList()
+            val usersById = repository.fetchUsersByIds(userIds).getOrDefault(emptyList()).associateBy { it.id }
+            val dbCards = repository.fetchCards().getOrDefault(emptyList())
+            val cardsById = dbCards.mapNotNull { c -> c.id?.let { it to c } }.toMap()
+
+            if (dbCards.isNotEmpty()) {
+                paymentCards.clear()
+                paymentCards.addAll(dbCards.map { ExpenseDbMapper.toPaymentCardUi(it) })
+            }
+
+            paymentsTotalSpentKopecks = expenses
+                .filter { it.status != "disputed" && it.paidByUserId == currentUid }
+                .sumOf { it.totalAmountKopecks }
+            paymentsTotalTransfersKopecks = settlements
+                .filter { it.kind == "transfer" && it.status == "completed" && it.fromUserId == currentUid }
+                .sumOf { it.amountKopecks }
+
+            paymentTransferTargetById.clear()
+            settlements.forEach { st ->
+                val feedId = "set_${st.id ?: st.idempotencyKey}"
+                val peerId = if (st.fromUserId == currentUid) st.toUserId else st.fromUserId
+                paymentTransferTargetById[feedId] = st.tripId to peerId
+            }
+            expenses.forEach { exp ->
+                val feedId = "exp_${exp.id ?: exp.idempotencyKey}"
+                paymentTransferTargetById[feedId] = exp.tripId to exp.paidByUserId
+            }
+
+            paymentsFeedItems.clear()
+            paymentsFeedItems.addAll(
+                ExpenseDbMapper.toPaymentFeedItems(
+                    expenses = expenses,
+                    settlements = settlements,
+                    cardsById = cardsById,
+                    usersById = usersById,
+                    currentUserId = currentUid
+                )
+            )
+        }
+    }
+
+    suspend fun refreshFriendsOnce() {
+        if (!repository.isBackendConfigured) return
+        repository.fetchFriends().onSuccess { remoteFriends ->
+            remoteFriends.forEach { profile ->
+                val alreadyAdded = friends.any { existing ->
+                    (existing.id != null && existing.id == profile.id) ||
+                        (existing.id == null && existing.name == profile.name)
+                }
+                if (!alreadyAdded) {
+                    friends.add(
+                        FriendItem(
+                            name = profile.name,
+                            subtitle = "В друзьях",
+                            hat = CountryHat.VIETNAM,
+                            id = profile.id
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    val syncFriendsFromBackend: () -> Unit = {
+        if (repository.isBackendConfigured) {
+            coroutineScope.launch {
+                refreshFriendsOnce()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (repository.isBackendConfigured) {
@@ -171,19 +376,81 @@ fun App() {
                 currentUserProfile = profile
                 repository.syncPendingQueue()
                 tripsRefreshKey++
-                repository.fetchFriends().onSuccess { remoteFriends ->
-                    remoteFriends.forEach { profile ->
-                        if (friends.none { it.name == profile.name }) {
-                            friends.add(
-                                FriendItem(
-                                    name = profile.name,
-                                    subtitle = "В друзьях",
-                                    hat = CountryHat.VIETNAM
-                                )
-                            )
+                refreshFriendsOnce()
+            }
+        }
+    }
+
+    // Периодически и при возврате на Главную подтягиваем друзей из Supabase,
+    // чтобы при сканировании QR другим устройством друг сразу появлялся у обоих пользователей.
+    LaunchedEffect(currentRoute, selectedHomeTab, currentUserProfile?.id) {
+        if (currentRoute == AppRoute.HOME &&
+            selectedHomeTab == 0 &&
+            repository.isBackendConfigured &&
+            currentUserProfile != null
+        ) {
+            while (true) {
+                refreshFriendsOnce()
+                delay(4_000L)
+            }
+        }
+    }
+
+    val saveSplitToBackend: (List<ParticipantShareUi>, SplitMode) -> Unit = { shares, mode ->
+        val tripId = selectedTrip?.id
+        val currentUid = repository.currentUserId()
+        if (repository.isBackendConfigured && !tripId.isNullOrBlank() && !currentUid.isNullOrBlank()) {
+            val splitInputs = shares.map {
+                SplitInputDto(
+                    userId = it.participant.id,
+                    shareAmountKopecks = it.shareKopecks
+                )
+            }
+            val splitModeStr = if (mode == SplitMode.EQUAL) "equal" else "custom"
+            val sharedTotal = shares.sumOf { it.shareKopecks }
+            val sourceDto = splitSourceExpenseDto
+            coroutineScope.launch {
+                if (sourceDto?.id != null && !sourceDto.id.startsWith("pending-")) {
+                    repository.updateExpenseSplits(
+                        expenseId = sourceDto.id,
+                        splitAmountKopecks = sharedTotal,
+                        splitMode = splitModeStr,
+                        splits = splitInputs
+                    )
+                } else {
+                    val res = repository.createExpenseOfflineFirst(
+                        tripId = tripId,
+                        paidByUserId = currentUid,
+                        merchantName = if (splitSuccessOrigin == SplitSuccessOrigin.CASH_EXPENSE) {
+                            "Наличные"
+                        } else {
+                            splitSourceOperation?.merchantName ?: "Покупка"
+                        },
+                        category = if (splitSuccessOrigin == SplitSuccessOrigin.CASH_EXPENSE) {
+                            "Наличные"
+                        } else {
+                            splitSourceOperation?.category ?: "Другое"
+                        },
+                        totalAmountKopecks = splitAmountKopecks,
+                        splitAmountKopecks = sharedTotal,
+                        splits = splitInputs,
+                        cardId = selectedTrip?.paymentCardId,
+                        paymentType = if (splitSuccessOrigin == SplitSuccessOrigin.CASH_EXPENSE) "cash" else "card",
+                        splitMode = splitModeStr
+                    )
+                    val receiptBytes = cashReceiptBytes
+                    res.onSuccess { createdExpenseId ->
+                        if (receiptBytes != null && createdExpenseId.isNotBlank()) {
+                            repository.uploadReceipt(tripId, createdExpenseId, receiptBytes)
+                                .onSuccess { url ->
+                                    repository.attachReceiptToExpense(createdExpenseId, url)
+                                }
                         }
+                        cashReceiptBytes = null
                     }
                 }
+                tripsRefreshKey++
+                tripDetailRefreshKey++
             }
         }
     }
@@ -238,17 +505,32 @@ fun App() {
                     selectedTrip = trip
                     currentRoute = AppRoute.TRIP_DETAIL
                 },
+                onSplitBillClick = { trip ->
+                    selectedTrip = trip
+                    splitSourceOperation = null
+                    splitSourceExpenseDto = null
+                    splitAmountKopecks = 0L
+                    cashReceiptBytes = null
+                    splitAmountBackRoute = AppRoute.SELECT_OPERATION_TO_SPLIT
+                    currentRoute = AppRoute.SELECT_OPERATION_TO_SPLIT
+                },
                 onFriendAdded = { profile ->
-                    if (friends.none { it.name == profile.name }) {
+                    val alreadyAdded = friends.any { existing ->
+                        (existing.id != null && existing.id == profile.id) ||
+                            (existing.id == null && existing.name == profile.name)
+                    }
+                    if (!alreadyAdded) {
                         friends.add(
                             FriendItem(
                                 name = profile.name,
                                 subtitle = "В друзьях",
-                                hat = CountryHat.VIETNAM
+                                hat = CountryHat.VIETNAM,
+                                id = profile.id
                             )
                         )
                     }
                 },
+                onRefreshFriends = syncFriendsFromBackend,
                 selectedCard = selectedCard,
                 onScanQrClick = {
                     previousRoute = AppRoute.HOME
@@ -288,8 +570,6 @@ fun App() {
                 selectedPeriodDisplay = tripPeriodDisplay,
                 startDate = tripStartDate,
                 endDate = tripEndDate,
-                coverBytes = tripCoverBytes,
-                onCoverBytesChange = { tripCoverBytes = it },
                 onBackClick = { currentRoute = AppRoute.HOME },
                 onOpenCountryPicker = {
                     pickerReturnRoute = AppRoute.CREATE_TRIP
@@ -310,7 +590,6 @@ fun App() {
                     tripPeriodDisplay = ""
                     tripStartDate = ""
                     tripEndDate = ""
-                    tripCoverBytes = null
                     tripsRefreshKey++
                     selectedHomeTab = 1
                     currentRoute = AppRoute.HOME
@@ -335,6 +614,26 @@ fun App() {
                             tripsRefreshKey++
                             tripDetailRefreshKey++
                         },
+                        onExpenseClick = { expense, splits, usersById, cardsById ->
+                            val currentUid = repository.currentUserId()
+                            val organizerId = activeTrip.createdBy
+                            val participantsById = usersById.mapValues { (_, profile) ->
+                                ExpenseDbMapper.toTripParticipantUi(profile, null, organizerId)
+                            }
+                            selectedExpenseDto = expense
+                            localReceiptPreviewBytes = null
+                            isUploadingReceipt = false
+                            receiptStatusMessage = null
+                            selectedOperation = ExpenseDbMapper.toExpenseOperationUi(
+                                expense = expense,
+                                splits = splits,
+                                participantsById = participantsById,
+                                cardsById = cardsById,
+                                currentUserId = currentUid
+                            )
+                            expenseDetailReturnRoute = AppRoute.TRIP_DETAIL
+                            currentRoute = AppRoute.EXPENSE_DETAIL
+                        },
                         onEditTripClick = {
                             editTitle = activeTrip.title
                             editBudgetText = activeTrip.budgetKopecks?.let { (it / 100L).toString() } ?: ""
@@ -357,8 +656,12 @@ fun App() {
                             currentRoute = AppRoute.EDIT_TRIP
                         },
                         onSelectBottomTab = { tab ->
-                            selectedHomeTab = tab
-                            currentRoute = AppRoute.HOME
+                            if (tab == 2) {
+                                currentRoute = AppRoute.PAYMENTS
+                            } else {
+                                selectedHomeTab = tab
+                                currentRoute = AppRoute.HOME
+                            }
                         }
                     )
                 }
@@ -460,8 +763,7 @@ fun App() {
                     currentRoute = AppRoute.HOME
                 },
                 onPaymentsTabClick = {
-                    selectedHomeTab = 2
-                    currentRoute = AppRoute.HOME
+                    currentRoute = AppRoute.PAYMENTS
                 }
             )
 
@@ -517,27 +819,39 @@ fun App() {
             AppRoute.QR_SCANNER -> QrScannerScreen(
                 onBackClick = { currentRoute = previousRoute },
                 onJoinTripByCode = { code ->
-                    val trimmed = code.trim()
-                    if (repository.isBackendConfigured && trimmed.length == 6) {
+                    val normalized = code.trim()
+                        .substringAfterLast("/")
+                        .substringBefore("?")
+                        .trim()
+                        .uppercase()
+                    if (repository.isBackendConfigured && normalized.length == 6) {
                         coroutineScope.launch {
-                            repository.addFriendByCode(trimmed).onSuccess { profile ->
-                                if (profile != null && friends.none { it.name == profile.name }) {
-                                    friends.add(
-                                        FriendItem(
-                                            name = profile.name,
-                                            subtitle = "Добавлен в друзья по QR",
-                                            hat = CountryHat.VIETNAM
+                            repository.addFriendByCode(normalized).onSuccess { profile ->
+                                if (profile != null) {
+                                    val alreadyAdded = friends.any { existing ->
+                                        (existing.id != null && existing.id == profile.id) ||
+                                            (existing.id == null && existing.name == profile.name)
+                                    }
+                                    if (!alreadyAdded) {
+                                        friends.add(
+                                            FriendItem(
+                                                name = profile.name,
+                                                subtitle = "Добавлен в друзья по QR",
+                                                hat = CountryHat.VIETNAM,
+                                                id = profile.id
+                                            )
                                         )
-                                    )
+                                    }
                                 }
+                                refreshFriendsOnce()
                             }.onFailure {
-                                repository.joinTripByCode(trimmed).onSuccess {
+                                repository.joinTripByCode(normalized).onSuccess {
                                     tripsRefreshKey++
                                 }
                             }
                         }
                     } else {
-                        val friendName = trimmed.take(18)
+                        val friendName = normalized.ifBlank { code.trim() }.take(18)
                         if (friends.none { it.name == friendName }) {
                             friends.add(
                                 FriendItem(
@@ -558,16 +872,18 @@ fun App() {
 
             // --- Payments flow ---
             AppRoute.PAYMENTS -> PaymentsScreen(
-                totalSpentKopecks = 0L,
-                totalTransfersKopecks = 0L,
-                operations = emptyList(),
+                totalSpentKopecks = paymentsTotalSpentKopecks,
+                totalTransfersKopecks = paymentsTotalTransfersKopecks,
+                operations = paymentsFeedItems,
                 onAnalyticsClick = {},
                 onOperationClick = { operation ->
-                    // For demo we just pick first card
                     val card = paymentCards.firstOrNull()
                     if (card != null) {
+                        val target = paymentTransferTargetById[operation.id]
+                        transferTripId = target?.first
+                        transferRecipientId = target?.second
                         transferCard = card
-                        transferAmountKopecks = operation.amountKopecks
+                        transferAmountKopecks = kotlin.math.abs(operation.amountKopecks)
                         transferRecipientName = operation.title
                         currentRoute = AppRoute.TRANSFER_DEBT
                     }
@@ -586,9 +902,25 @@ fun App() {
                 initialAmountKopecks = transferAmountKopecks,
                 onBackClick = { currentRoute = AppRoute.PAYMENTS },
                 onTransferClick = { amount, selected ->
-                    // simulate transfer success
                     transferAmountKopecks = amount
                     transferCard = selected
+                    val tripId = transferTripId
+                    val toUid = transferRecipientId
+                    val fromUid = repository.currentUserId()
+                    if (repository.isBackendConfigured && !tripId.isNullOrBlank() && !toUid.isNullOrBlank() && !fromUid.isNullOrBlank() && toUid != fromUid) {
+                        coroutineScope.launch {
+                            repository.createSettlementOfflineFirst(
+                                tripId = tripId,
+                                fromUserId = fromUid,
+                                toUserId = toUid,
+                                amountKopecks = amount,
+                                fromCardId = selected.id.takeIf { it.length == 36 },
+                                kind = "transfer"
+                            )
+                            tripsRefreshKey++
+                            tripDetailRefreshKey++
+                        }
+                    }
                     currentRoute = AppRoute.TRANSFER_RECEIPT
                 },
                 availableCards = paymentCards,
@@ -604,7 +936,7 @@ fun App() {
                 isTravelCard = transferCard?.isTravelCard ?: false,
                 balanceBeforeKopecks = transferCard?.balanceKopecks ?: 0L,
                 balanceAfterKopecks = (transferCard?.balanceKopecks ?: 0L) - transferAmountKopecks,
-                onDoneClick = { currentRoute = AppRoute.HOME; selectedHomeTab = 2 }
+                onDoneClick = { currentRoute = AppRoute.PAYMENTS }
             )
 
             // --- Expenses flow ---
@@ -624,6 +956,7 @@ fun App() {
                 onBackClick = { currentRoute = AppRoute.TRIP_DETAIL },
                 onOperationClick = { op ->
                     selectedOperation = op
+                    expenseDetailReturnRoute = AppRoute.TRIP_OPERATIONS
                     currentRoute = AppRoute.EXPENSE_DETAIL
                 },
                 onTabSelected = { tab ->
@@ -632,6 +965,164 @@ fun App() {
                         2 -> currentRoute = AppRoute.PAYMENTS
                         else -> { currentRoute = AppRoute.HOME; selectedHomeTab = tab }
                     }
+                }
+            )
+
+            AppRoute.EXPENSE_DETAIL -> {
+                val operation = selectedOperation ?: ExpensePreviewSamples.asicsSplit
+                ExpenseDetailScreen(
+                    operation = operation,
+                    onBackClick = { currentRoute = expenseDetailReturnRoute },
+                    onSplitClick = {
+                        splitSourceOperation = operation
+                        splitSourceExpenseDto = selectedExpenseDto
+                        splitAmountKopecks = kotlin.math.abs(operation.totalAmountKopecks)
+                        splitAmountBackRoute = AppRoute.EXPENSE_DETAIL
+                        currentRoute = AppRoute.CARD_SPLIT_AMOUNT
+                    },
+                    onEditSplitsClick = {
+                        currentRoute = AppRoute.EDIT_EXPENSE_SPLITS
+                    },
+                    onUploadReceiptClick = { detailReceiptPicker() },
+                    localReceiptPreviewBytes = localReceiptPreviewBytes,
+                    isUploadingReceipt = isUploadingReceipt,
+                    receiptStatusMessage = receiptStatusMessage,
+                    onTabSelected = { tab ->
+                        when (tab) {
+                            0 -> { currentRoute = AppRoute.HOME; selectedHomeTab = 0 }
+                            2 -> currentRoute = AppRoute.PAYMENTS
+                            else -> { currentRoute = AppRoute.HOME; selectedHomeTab = tab }
+                        }
+                    }
+                )
+            }
+
+            AppRoute.EDIT_EXPENSE_SPLITS -> {
+                val operation = selectedOperation ?: ExpensePreviewSamples.asicsSplit
+                val totalSplit = operation.splits.sumOf { it.shareKopecks }.takeIf { it > 0L }
+                    ?: kotlin.math.abs(operation.splitDeltaKopecks ?: operation.totalAmountKopecks)
+                val initialShares = operation.splits.ifEmpty {
+                    splitKopecksEqually(totalSplit, splitParticipants)
+                }
+                EditExpenseSplitsScreen(
+                    operation = operation,
+                    totalSplitAmountKopecks = totalSplit,
+                    initialShares = initialShares,
+                    onBackClick = { currentRoute = AppRoute.EXPENSE_DETAIL },
+                    onSaveChanges = { updatedShares ->
+                        val expenseId = selectedExpenseDto?.id
+                        if (repository.isBackendConfigured && !expenseId.isNullOrBlank()) {
+                            coroutineScope.launch {
+                                repository.updateExpenseSplits(
+                                    expenseId = expenseId,
+                                    splitAmountKopecks = updatedShares.sumOf { it.shareKopecks },
+                                    splitMode = "custom",
+                                    splits = updatedShares.map {
+                                        SplitInputDto(
+                                            userId = it.participant.id,
+                                            shareAmountKopecks = it.shareKopecks
+                                        )
+                                    }
+                                )
+                                tripsRefreshKey++
+                                tripDetailRefreshKey++
+                            }
+                        }
+                        selectedOperation = operation.copy(
+                            splits = updatedShares,
+                            isSplit = true
+                        )
+                        currentRoute = AppRoute.EXPENSE_DETAIL
+                    }
+                )
+            }
+
+            AppRoute.SELECT_OPERATION_TO_SPLIT -> SelectOperationToSplitScreen(
+                operations = tripUnsplitOperations,
+                onBackClick = { currentRoute = AppRoute.HOME },
+                onOperationSelected = { op ->
+                    splitSourceOperation = op
+                    splitSourceExpenseDto = unsplitExpenseDtoById[op.id]
+                    splitAmountKopecks = 0L
+                    splitAmountBackRoute = AppRoute.SELECT_OPERATION_TO_SPLIT
+                    currentRoute = AppRoute.CARD_SPLIT_AMOUNT
+                },
+                onCashCalculationClick = {
+                    splitSourceOperation = null
+                    splitSourceExpenseDto = null
+                    splitAmountKopecks = 0L
+                    cashReceiptBytes = null
+                    splitAmountBackRoute = AppRoute.SELECT_OPERATION_TO_SPLIT
+                    currentRoute = AppRoute.CASH_EXPENSE_AMOUNT
+                }
+            )
+
+            AppRoute.CARD_SPLIT_AMOUNT -> CardSplitAmountScreen(
+                onBackClick = { currentRoute = splitAmountBackRoute },
+                onNextClick = { amount ->
+                    splitAmountKopecks = amount
+                    splitSuccessOrigin = SplitSuccessOrigin.CARD_EXPENSE
+                    currentRoute = AppRoute.SPLIT_PARTICIPANTS
+                },
+                initialAmountKopecks = splitAmountKopecks.takeIf { it > 0L },
+                maxAmountKopecks = splitSourceOperation?.let { kotlin.math.abs(it.totalAmountKopecks) }
+            )
+
+            AppRoute.CASH_EXPENSE_AMOUNT -> CashExpenseAmountScreen(
+                onBackClick = { currentRoute = AppRoute.SELECT_OPERATION_TO_SPLIT },
+                onNextClick = { amount ->
+                    splitAmountKopecks = amount
+                    splitSuccessOrigin = SplitSuccessOrigin.CASH_EXPENSE
+                    currentRoute = AppRoute.SPLIT_PARTICIPANTS
+                },
+                initialAmountKopecks = splitAmountKopecks.takeIf { it > 0L },
+                receiptAttached = cashReceiptBytes != null,
+                onAttachReceiptClick = { cashReceiptPicker() }
+            )
+
+            AppRoute.SPLIT_PARTICIPANTS -> SplitParticipantsScreen(
+                amountToSplitKopecks = splitAmountKopecks,
+                participants = splitParticipants,
+                operation = splitSourceOperation,
+                onBackClick = {
+                    currentRoute = if (splitSuccessOrigin == SplitSuccessOrigin.CASH_EXPENSE) {
+                        AppRoute.CASH_EXPENSE_AMOUNT
+                    } else {
+                        AppRoute.CARD_SPLIT_AMOUNT
+                    }
+                },
+                onSplitEquallyClick = { chosen ->
+                    selectedParticipants = chosen
+                    splitMode = SplitMode.EQUAL
+                    val equalShares = splitKopecksEqually(splitAmountKopecks, chosen)
+                    saveSplitToBackend(equalShares, SplitMode.EQUAL)
+                    currentRoute = AppRoute.SPLIT_SUCCESS
+                },
+                onSplitBySharesClick = { chosen ->
+                    selectedParticipants = chosen
+                    splitMode = SplitMode.BY_SHARES
+                    currentRoute = AppRoute.SPLIT_MANUAL_SHARES
+                }
+            )
+
+            AppRoute.SPLIT_MANUAL_SHARES -> SplitManualSharesScreen(
+                amountToSplitKopecks = splitAmountKopecks,
+                participants = selectedParticipants.ifEmpty { splitParticipants },
+                operation = splitSourceOperation,
+                onBackClick = { currentRoute = AppRoute.SPLIT_PARTICIPANTS },
+                onRequestTransferClick = { shares ->
+                    splitMode = SplitMode.BY_SHARES
+                    saveSplitToBackend(shares, SplitMode.BY_SHARES)
+                    currentRoute = AppRoute.SPLIT_SUCCESS
+                }
+            )
+
+            AppRoute.SPLIT_SUCCESS -> SplitSuccessScreen(
+                splitMode = splitMode,
+                origin = splitSuccessOrigin,
+                onReturnHomeClick = {
+                    selectedHomeTab = 0
+                    currentRoute = AppRoute.HOME
                 }
             )
         }
