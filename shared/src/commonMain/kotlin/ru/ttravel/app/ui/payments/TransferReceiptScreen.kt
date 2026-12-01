@@ -1,8 +1,7 @@
 package ru.ttravel.app.ui.payments
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,14 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -30,24 +26,28 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.jetbrains.compose.resources.painterResource
 import ru.ttravel.app.theme.TBlack
 import ru.ttravel.app.theme.TDarkGray
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TSurfaceBg
 import ru.ttravel.app.theme.TTravelTheme
-import ru.ttravel.app.theme.TWhite
-import ru.ttravel.app.theme.TYellow
 import ru.ttravel.app.ui.components.TPrimaryButton
-import ru.ttravel.app.ui.components.TSecondaryButton
 import ru.ttravel.app.ui.expenses.AmountText
 import ru.ttravel.app.ui.expenses.ElevatedInfoCard
 import ru.ttravel.app.ui.expenses.TripCardThumbnail
 import ru.ttravel.app.ui.expenses.formatKopecks
+import ttravel.shared.generated.resources.Res
+import ttravel.shared.generated.resources.ic_t_bank_emblem
 import kotlin.math.abs
 
 /**
  * Экран 12: Квитанция успешного перевода («Готово»).
- * Соответствует макетам `259:463`, `262:633` в Figma.
+ * Два состояния по макетам Figma (`259:463`, `262:633`), оба на светлом фоне:
+ * 1) Перевод с карты Т-путешествия — без телефона и промо-карточки.
+ * 2) Перевод с обычной карты — телефон получателя и промо-карточка
+ *    «Карта Т-путешествия» с кнопкой «Перейти к оформлению!»,
+ *    старый баланс зачёркнут.
  */
 @Composable
 fun TransferReceiptScreen(
@@ -78,11 +78,11 @@ fun TransferReceiptScreen(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(36.dp))
 
             TBankTransferEmblem()
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             Text(
                 text = recipientName,
@@ -92,26 +92,29 @@ fun TransferReceiptScreen(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            if (!isTravelCard && recipientPhone.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
 
-            AmountText(
-                text = recipientPhone,
-                fontSize = 14.sp,
-                color = TSecondaryText,
-                textAlign = TextAlign.Center
-            )
+                AmountText(
+                    text = recipientPhone,
+                    fontSize = 14.sp,
+                    color = TSecondaryText,
+                    textAlign = TextAlign.Center
+                )
+            }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            AmountText(
+            Text(
                 text = formatKopecks(-abs(amountKopecks)),
-                fontSize = 22.sp,
+                fontSize = 24.sp,
+                lineHeight = 28.sp,
                 fontWeight = FontWeight.Bold,
                 color = TBlack,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(40.dp))
 
             ElevatedInfoCard {
                 Text(
@@ -143,7 +146,7 @@ fun TransferReceiptScreen(
                         Spacer(modifier = Modifier.height(3.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             AmountText(
-                                text = formatKopecks(balanceBeforeKopecks),
+                                text = formatKopecks(balanceBeforeKopecks, alwaysShowKopecks = true),
                                 fontSize = 13.sp,
                                 color = TSecondaryText,
                                 extraStyle = TextStyle(textDecoration = TextDecoration.LineThrough)
@@ -154,7 +157,7 @@ fun TransferReceiptScreen(
                                 color = TSecondaryText
                             )
                             AmountText(
-                                text = formatKopecks(balanceAfterKopecks),
+                                text = formatKopecks(balanceAfterKopecks, alwaysShowKopecks = true),
                                 fontSize = 13.sp,
                                 color = TSecondaryText
                             )
@@ -180,7 +183,7 @@ fun TransferReceiptScreen(
                         color = TDarkGray
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    TSecondaryButton(
+                    TPrimaryButton(
                         text = "Перейти к оформлению!",
                         onClick = onOrderTravelCardClick,
                         height = 54.dp
@@ -201,44 +204,16 @@ fun TransferReceiptScreen(
     }
 }
 
+/**
+ * Эмблема Т-Банка для статусных экранов (PNG-ресурс `ic_t_bank_emblem`).
+ */
 @Composable
 private fun TBankTransferEmblem() {
-    Box(
-        modifier = Modifier
-            .size(78.dp)
-            .clip(CircleShape)
-            .background(TYellow),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.size(38.dp)) {
-            val shieldPath = Path().apply {
-                moveTo(size.width * 0.14f, size.height * 0.12f)
-                lineTo(size.width * 0.86f, size.height * 0.12f)
-                lineTo(size.width * 0.86f, size.height * 0.56f)
-                quadraticTo(
-                    size.width * 0.86f,
-                    size.height * 0.82f,
-                    size.width * 0.50f,
-                    size.height * 0.94f
-                )
-                quadraticTo(
-                    size.width * 0.14f,
-                    size.height * 0.82f,
-                    size.width * 0.14f,
-                    size.height * 0.56f
-                )
-                close()
-            }
-            drawPath(path = shieldPath, color = TWhite)
-        }
-        Text(
-            text = "Т",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = TBlack,
-            modifier = Modifier.padding(bottom = 2.dp)
-        )
-    }
+    Image(
+        painter = painterResource(Res.drawable.ic_t_bank_emblem),
+        contentDescription = null,
+        modifier = Modifier.size(78.dp)
+    )
 }
 
 @Preview(showBackground = true)
@@ -246,8 +221,8 @@ private fun TBankTransferEmblem() {
 private fun TransferReceiptTravelPreview() {
     TTravelTheme {
         TransferReceiptScreen(
-            recipientName = "Кирилл Р.",
-            recipientPhone = "+7 909 536 03 09",
+            recipientName = "Кирилл",
+            recipientPhone = "",
             amountKopecks = 612_300L,
             cardTitle = "T-travel",
             cardLast4 = "1345",
@@ -273,6 +248,7 @@ private fun TransferReceiptBlackPromoPreview() {
             balanceBeforeKopecks = 5_219_800L,
             balanceAfterKopecks = 4_456_700L,
             showTravelCardPromo = true,
+            onOrderTravelCardClick = {},
             onDoneClick = {}
         )
     }

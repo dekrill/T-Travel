@@ -26,6 +26,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,10 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
@@ -97,11 +101,18 @@ fun TransferDebtScreen(
     val parsedAmount = parseKopecksInput(amountText)
     val insufficientBalance = activeCard != null && parsedAmount != null && parsedAmount > activeCard.balanceKopecks
     val isValid = activeCard != null && parsedAmount != null && parsedAmount > 0L && !insufficientBalance
+    val focusManager = LocalFocusManager.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(TWhite)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                // Тап вне поля ввода: клавиатура скрывается, выделение уходит
+                onClick = { focusManager.clearFocus() }
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
@@ -193,6 +204,15 @@ private fun TransferAmountInputBox(
         else -> Color.Transparent
     }
     val base = LocalTextStyle.current
+    // TextFieldValue позволяет программно управлять кареткой (переносить её в конец)
+    var fieldValue by remember { mutableStateOf(TextFieldValue(value)) }
+
+    // Синхронизация при внешнем изменении value (например, очистка)
+    LaunchedEffect(value) {
+        if (fieldValue.text != value) {
+            fieldValue = TextFieldValue(value, selection = TextRange(value.length))
+        }
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -205,64 +225,64 @@ private fun TransferAmountInputBox(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { focusRequester.requestFocus() }
+                    onClick = {
+                        // Каретка — всегда в конец введённой суммы, поле в фокусе
+                        focusRequester.requestFocus()
+                        fieldValue = fieldValue.copy(
+                            selection = TextRange(fieldValue.text.length)
+                        )
+                    }
                 )
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (value.isEmpty()) {
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Box(modifier = Modifier.width(IntrinsicSize.Min)) {
+                if (value.isEmpty()) {
                     Text(
                         text = "Введите сумму",
                         fontSize = 17.sp,
-                        color = TSecondaryText
-                    )
-                    BasicTextField(
-                        value = value,
-                        onValueChange = { next -> onValueChange(sanitizeKopecksInput(next)) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester),
-                        singleLine = true,
-                        textStyle = base.copy(
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TBlack,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        cursorBrush = SolidColor(TBlack),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        keyboardActions = KeyboardActions(onDone = { onDone() }),
-                        interactionSource = interactionSource
+                        color = TSecondaryText,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
-            } else {
-                Box(modifier = Modifier.width(IntrinsicSize.Min)) {
-                    BasicTextField(
-                        value = value,
-                        onValueChange = { next -> onValueChange(sanitizeKopecksInput(next)) },
-                        modifier = Modifier.focusRequester(focusRequester),
-                        singleLine = true,
-                        textStyle = base.copy(
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TBlack,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        cursorBrush = SolidColor(TBlack),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        keyboardActions = KeyboardActions(onDone = { onDone() }),
-                        interactionSource = interactionSource
-                    )
-                }
+                BasicTextField(
+                    value = fieldValue,
+                    onValueChange = { next ->
+                        val sanitized = sanitizeKopecksInput(next.text)
+                        // Каретка сохраняется там, где поставил пользователь
+                        // (позиция ограничивается длиной санитизированной строки)
+                        val caret = next.selection.end.coerceIn(0, sanitized.length)
+                        fieldValue = TextFieldValue(
+                            text = sanitized,
+                            selection = TextRange(caret)
+                        )
+                        onValueChange(sanitized)
+                    },
+                    modifier = Modifier.focusRequester(focusRequester),
+                    singleLine = true,
+                    textStyle = base.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TBlack,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    cursorBrush = SolidColor(TBlack),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardActions = KeyboardActions(onDone = { onDone() }),
+                    interactionSource = interactionSource
+                )
+            }
+            if (value.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(6.dp))
                 AmountText(
                     text = "₽",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Medium,
                     color = TBlack
                 )
-                Spacer(modifier = Modifier.weight(1f))
             }
+            Spacer(modifier = Modifier.weight(1f))
         }
 
         if (isError) {
