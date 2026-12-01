@@ -15,7 +15,9 @@ data class PendingOperation(
     val idempotencyKey: String,
     val type: OperationType,
     val expensePayload: CreateExpenseWithSplitsRpc? = null,
-    val settlementPayload: SettlementDto? = null
+    val settlementPayload: SettlementDto? = null,
+    /** Запросы долга, которые нужно уменьшить/закрыть после проведения перевода. */
+    val requestIds: List<String> = emptyList()
 )
 
 @Serializable
