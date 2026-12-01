@@ -33,6 +33,99 @@ class ExpenseDbMapperTest {
     }
 
     @Test
+    fun payerDeltaFlipsFromNegativeToPositiveAfterCompletedTransfer() {
+        val expense = ExpenseDto(
+            id = "exp-1",
+            tripId = "trip-1",
+            paidByUserId = "kirill",
+            merchantName = "Наличные",
+            category = "Наличные",
+            totalAmountKopecks = 612_300L,
+            splitAmountKopecks = 612_300L,
+            isShared = true,
+            idempotencyKey = "key-1"
+        )
+        val splitsByExpenseId = mapOf(
+            "exp-1" to listOf(
+                ExpenseSplitDto(expenseId = "exp-1", userId = "polina", shareAmountKopecks = 612_300L)
+            )
+        )
+
+        val beforeTransfer = ExpenseDbMapper.computeExpenseUserDeltas(
+            expenses = listOf(expense),
+            splitsByExpenseId = splitsByExpenseId,
+            settlements = emptyList(),
+            currentUserId = "kirill"
+        )
+        assertEquals(-612_300L, beforeTransfer["exp-1"])
+
+        val completedTransfer = SettlementDto(
+            id = "set-1",
+            tripId = "trip-1",
+            fromUserId = "polina",
+            toUserId = "kirill",
+            amountKopecks = 612_300L,
+            kind = "transfer",
+            status = "completed",
+            idempotencyKey = "key-set"
+        )
+        val afterTransfer = ExpenseDbMapper.computeExpenseUserDeltas(
+            expenses = listOf(expense),
+            splitsByExpenseId = splitsByExpenseId,
+            settlements = listOf(completedTransfer),
+            currentUserId = "kirill"
+        )
+        assertEquals(+612_300L, afterTransfer["exp-1"])
+    }
+
+    @Test
+    fun equalSplitIncludingPayerTracksOnlyOthersShareInDelta() {
+        val expense = ExpenseDto(
+            id = "exp-equal",
+            tripId = "trip-1",
+            paidByUserId = "kirill",
+            merchantName = "Наличные",
+            category = "Наличные",
+            totalAmountKopecks = 100_000L,
+            splitAmountKopecks = 50_000L,
+            isShared = true,
+            idempotencyKey = "key-eq"
+        )
+        val splitsByExpenseId = mapOf(
+            "exp-equal" to listOf(
+                ExpenseSplitDto(expenseId = "exp-equal", userId = "kirill", shareAmountKopecks = 50_000L),
+                ExpenseSplitDto(expenseId = "exp-equal", userId = "polina", shareAmountKopecks = 50_000L)
+            )
+        )
+
+        val before = ExpenseDbMapper.computeExpenseUserDeltas(
+            expenses = listOf(expense),
+            splitsByExpenseId = splitsByExpenseId,
+            settlements = emptyList(),
+            currentUserId = "kirill"
+        )
+        assertEquals(-50_000L, before["exp-equal"])
+
+        val transfer = SettlementDto(
+            id = "set-eq",
+            tripId = "trip-1",
+            fromUserId = "polina",
+            toUserId = "kirill",
+            amountKopecks = 50_000L,
+            kind = "transfer",
+            status = "completed",
+            idempotencyKey = "key-set-eq"
+        )
+        val after = ExpenseDbMapper.computeExpenseUserDeltas(
+            expenses = listOf(expense),
+            splitsByExpenseId = splitsByExpenseId,
+            settlements = listOf(transfer),
+            currentUserId = "kirill"
+        )
+        assertEquals(+50_000L, after["exp-equal"])
+    }
+
+    @Test
     fun paymentFeedDoesNotShowOthersExpensesOrPendingRequestsAsCompletedTransfers() {
         val users = mapOf(
             "kirill" to UserProfileDto(id = "kirill", name = "Кирилл"),

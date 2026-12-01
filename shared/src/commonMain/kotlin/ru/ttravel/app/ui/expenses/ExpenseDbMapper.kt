@@ -25,10 +25,77 @@ object ExpenseDbMapper {
     ): Long {
         if (currentUserId.isNullOrBlank()) return 0L
         if (expense.paidByUserId == currentUserId) {
-            return -expense.splitAmountKopecks
+            if (splits.isEmpty()) return -expense.splitAmountKopecks
+            val othersTotal = splits
+                .filter { it.userId != currentUserId && it.shareAmountKopecks > 0L }
+                .sumOf { it.shareAmountKopecks }
+            return -othersTotal
         }
         val myShare = splits.firstOrNull { it.userId == currentUserId }?.shareAmountKopecks ?: 0L
         return -myShare
+    }
+
+    /**
+     * Вычисляет дельту по каждой операции поездки с учётом выполненных переводов (`settlements`).
+     * Пока плательщику не вернули долю других участников, его дельта отрицательная (красная);
+     * после получения подтверждённого перевода долга знак меняется на `+` (зелёный).
+     */
+    fun computeExpenseUserDeltas(
+        expenses: List<ExpenseDto>,
+        splitsByExpenseId: Map<String, List<ExpenseSplitDto>>,
+        settlements: List<SettlementDto>,
+        currentUserId: String?
+    ): Map<String, Long> {
+        if (currentUserId.isNullOrBlank()) return emptyMap()
+
+        val incomingPoolBySender = mutableMapOf<String, Long>()
+        for (st in settlements) {
+            if (st.kind == "transfer" && st.status == "completed" && st.toUserId == currentUserId) {
+                incomingPoolBySender[st.fromUserId] =
+                    (incomingPoolBySender[st.fromUserId] ?: 0L) + st.amountKopecks
+            }
+        }
+
+        val orderedExpenses = expenses.sortedWith(
+            compareBy<ExpenseDto>({ it.occurredAt ?: "" }, { it.id ?: it.idempotencyKey })
+        )
+        val result = mutableMapOf<String, Long>()
+        for (expense in orderedExpenses) {
+            val expKey = expense.id ?: expense.idempotencyKey
+            val splits = splitsByExpenseId[expense.id].orEmpty()
+            if (expense.paidByUserId == currentUserId) {
+                if (expense.status == "disputed") {
+                    result[expKey] = 0L
+                    continue
+                }
+                val otherSplits = splits.filter { it.userId != currentUserId && it.shareAmountKopecks > 0L }
+                if (otherSplits.isEmpty()) {
+                    result[expKey] = if (splits.isEmpty()) -expense.splitAmountKopecks else 0L
+                } else {
+                    var totalOthers = 0L
+                    var totalRepaid = 0L
+                    for (split in otherSplits) {
+                        totalOthers += split.shareAmountKopecks
+                        val available = incomingPoolBySender[split.userId] ?: 0L
+                        val covered = minOf(split.shareAmountKopecks, available)
+                        if (covered > 0L) {
+                            incomingPoolBySender[split.userId] = available - covered
+                            totalRepaid += covered
+                        }
+                    }
+                    val unpaid = (totalOthers - totalRepaid).coerceAtLeast(0L)
+                    result[expKey] = when {
+                        totalOthers > 0L && unpaid == 0L -> +totalOthers
+                        unpaid > 0L -> -unpaid
+                        else -> 0L
+                    }
+                }
+            } else {
+                val myShare = splits.firstOrNull { it.userId == currentUserId }?.shareAmountKopecks ?: 0L
+                result[expKey] = -myShare
+            }
+        }
+        return result
     }
 
     fun formatDateGroup(occurredAt: String?): String {
@@ -79,7 +146,8 @@ object ExpenseDbMapper {
         splits: List<ExpenseSplitDto>,
         participantsById: Map<String, TripParticipantUi>,
         cardsById: Map<String, CardDto>,
-        currentUserId: String?
+        currentUserId: String?,
+        overrideDeltaKopecks: Long? = null
     ): ExpenseOperationUi {
         val card = expense.cardId?.let { cardsById[it] }
         val isCash = expense.paymentType == "cash"
@@ -96,7 +164,7 @@ object ExpenseDbMapper {
             )
             ParticipantShareUi(participant = participant, shareKopecks = split.shareAmountKopecks)
         }
-        val delta = computeUserDeltaForExpense(expense, splits, currentUserId)
+        val delta = overrideDeltaKopecks ?: computeUserDeltaForExpense(expense, splits, currentUserId)
         val isSplit = expense.isShared || shareItems.isNotEmpty()
         return ExpenseOperationUi(
             id = expense.id ?: expense.idempotencyKey,

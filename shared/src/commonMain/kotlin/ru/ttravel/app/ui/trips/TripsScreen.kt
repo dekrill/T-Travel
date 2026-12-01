@@ -5,11 +5,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,6 +110,7 @@ private val FallbackTrips = listOf(
     )
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripsScreen(
     repository: TTravelRepository,
@@ -116,9 +122,11 @@ fun TripsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var tripsList by remember { mutableStateOf<List<TripUiModel>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var isRefreshing by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(refreshKey) {
-        isLoading = true
+    suspend fun reloadTrips(showFullLoading: Boolean) {
+        if (showFullLoading) isLoading = true
         if (repository.isBackendConfigured) {
             val currentUid = repository.currentUserId()
             val rolesByTripId = repository.fetchMyTripRoles().getOrDefault(emptyMap())
@@ -150,7 +158,11 @@ fun TripsScreen(
         } else {
             tripsList = FallbackTrips
         }
-        isLoading = false
+        if (showFullLoading) isLoading = false
+    }
+
+    LaunchedEffect(refreshKey) {
+        reloadTrips(showFullLoading = true)
     }
 
     val filteredTrips = remember(tripsList, searchQuery) {
@@ -199,56 +211,69 @@ fun TripsScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            if (isLoading) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        color = Color(0xFF303030),
-                        strokeWidth = 2.5.dp
-                    )
-                }
-            } else if (filteredTrips.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Не вижу ни одного путешествия",
-                        fontSize = 17.sp,
-                        color = Color(0xFF929498),
-                        textAlign = TextAlign.Center
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 90.dp)
-                ) {
-                    groupedTrips.forEach { (sectionHeader, tripsInSection) ->
-                        item(key = "header_$sectionHeader") {
-                            Text(
-                                text = sectionHeader,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF303030),
-                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                            )
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = {
+                    coroutineScope.launch {
+                        isRefreshing = true
+                        try {
+                            reloadTrips(showFullLoading = false)
+                        } finally {
+                            isRefreshing = false
                         }
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (isLoading) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = Color(0xFF303030),
+                            strokeWidth = 2.5.dp
+                        )
+                    }
+                } else if (filteredTrips.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Не вижу ни одного путешествия",
+                            fontSize = 17.sp,
+                            color = Color(0xFF929498),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(bottom = 90.dp)
+                    ) {
+                        groupedTrips.forEach { (sectionHeader, tripsInSection) ->
+                            item(key = "header_$sectionHeader") {
+                                Text(
+                                    text = sectionHeader,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF303030),
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                                )
+                            }
 
-                        items(tripsInSection, key = { it.id }) { item ->
-                            TripCardFigma(
-                                item = item,
-                                onClick = { onTripClick(item.originalDto) }
-                            )
+                            items(tripsInSection, key = { it.id }) { item ->
+                                TripCardFigma(
+                                    item = item,
+                                    onClick = { onTripClick(item.originalDto) }
+                                )
+                            }
                         }
                     }
                 }

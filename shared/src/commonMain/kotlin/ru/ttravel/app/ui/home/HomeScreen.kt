@@ -9,13 +9,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,20 +22,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import ru.ttravel.app.currentCalendarDate
 import ru.ttravel.app.data.model.CardDto
@@ -76,7 +76,7 @@ import ru.ttravel.app.ui.expenses.TTravelBottomTabBar
 import ru.ttravel.app.ui.expenses.formatEditableKopecks
 import ru.ttravel.app.ui.media.TripCoverBackground
 import ru.ttravel.app.ui.onboarding.AvatarPreset
-import ru.ttravel.app.ui.qr.QrCodeCanvas
+import ru.ttravel.app.ui.qr.QrCodeModalOverlay
 import ru.ttravel.app.ui.trips.TripsScreen
 import ru.ttravel.app.ui.trips.formatDurationDaysRu
 import ru.ttravel.app.ui.trips.resolveMyTripRoleText
@@ -124,6 +124,7 @@ private val AllStoryTitles = listOf(
  * тап переключает состояние, drag вверх/вниз сворачивает/разворачивает блок.
  * Вкладка «Поездки» (selectedTab == 1) рендерит TripsScreen.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     userName: String,
@@ -150,6 +151,70 @@ fun HomeScreen(
     var nearestTrip by remember { mutableStateOf<TripDto?>(null) }
     var nearestTripRoleText by remember { mutableStateOf("Моя роль: Организатор") }
     var pendingTransfer by remember { mutableStateOf<PendingTransferPrompt?>(null) }
+    var isRefreshingHome by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    suspend fun reloadHomeData() {
+        if (!repository.isBackendConfigured) {
+            nearestTrip = null
+            pendingTransfer = null
+            return
+        }
+        repository.fetchTrips().onSuccess { fetched ->
+            val chosen = selectNearestTrip(fetched, currentCalendarDate().toEpochDay())
+            nearestTrip = chosen
+            val chosenId = chosen?.id
+            if (chosen != null && !chosenId.isNullOrBlank()) {
+                val uid = repository.currentUserId()
+                var myMembership: ru.ttravel.app.data.model.TripMemberDto? = null
+                repository.fetchTripMembers(chosenId).onSuccess { members ->
+                    myMembership = members.firstOrNull { it.userId == uid }
+                }
+                nearestTripRoleText = resolveMyTripRoleText(
+                    trip = chosen,
+                    membership = myMembership,
+                    currentUserId = uid
+                )
+
+                val settlements = repository.fetchSettlements(chosenId).getOrDefault(emptyList())
+                val myPending = settlements.filter {
+                    it.kind == "request" &&
+                        it.status == "pending" &&
+                        it.fromUserId == uid
+                }
+                if (myPending.isNotEmpty()) {
+                    val targetGroup = myPending
+                        .groupBy { it.toUserId }
+                        .maxByOrNull { (_, list) -> list.sumOf { it.amountKopecks } }
+                    if (targetGroup != null) {
+                        val toUserId = targetGroup.key
+                        val totalAmount = targetGroup.value.sumOf { it.amountKopecks }
+                        val reqIds = targetGroup.value.mapNotNull { it.id }
+                        val recipientName = repository.fetchUsersByIds(listOf(toUserId))
+                            .getOrDefault(emptyList())
+                            .firstOrNull()?.name ?: "Организатор"
+                        pendingTransfer = PendingTransferPrompt(
+                            tripId = chosenId,
+                            toUserId = toUserId,
+                            recipientName = recipientName,
+                            amountKopecks = totalAmount,
+                            requestIds = reqIds
+                        )
+                    } else {
+                        pendingTransfer = null
+                    }
+                } else {
+                    pendingTransfer = null
+                }
+            } else {
+                pendingTransfer = null
+            }
+        }.onFailure {
+            if (nearestTrip == null) {
+                pendingTransfer = null
+            }
+        }
+    }
 
     LaunchedEffect(tripsRefreshKey, selectedTab) {
         if (selectedTab != 0) return@LaunchedEffect
@@ -159,60 +224,7 @@ fun HomeScreen(
             return@LaunchedEffect
         }
         while (true) {
-            repository.fetchTrips().onSuccess { fetched ->
-                val chosen = selectNearestTrip(fetched, currentCalendarDate().toEpochDay())
-                nearestTrip = chosen
-                val chosenId = chosen?.id
-                if (chosen != null && !chosenId.isNullOrBlank()) {
-                    val uid = repository.currentUserId()
-                    var myMembership: ru.ttravel.app.data.model.TripMemberDto? = null
-                    repository.fetchTripMembers(chosenId).onSuccess { members ->
-                        myMembership = members.firstOrNull { it.userId == uid }
-                    }
-                    nearestTripRoleText = resolveMyTripRoleText(
-                        trip = chosen,
-                        membership = myMembership,
-                        currentUserId = uid
-                    )
-
-                    val settlements = repository.fetchSettlements(chosenId).getOrDefault(emptyList())
-                    val myPending = settlements.filter {
-                        it.kind == "request" &&
-                            it.status == "pending" &&
-                            it.fromUserId == uid
-                    }
-                    if (myPending.isNotEmpty()) {
-                        val targetGroup = myPending
-                            .groupBy { it.toUserId }
-                            .maxByOrNull { (_, list) -> list.sumOf { it.amountKopecks } }
-                        if (targetGroup != null) {
-                            val toUserId = targetGroup.key
-                            val totalAmount = targetGroup.value.sumOf { it.amountKopecks }
-                            val reqIds = targetGroup.value.mapNotNull { it.id }
-                            val recipientName = repository.fetchUsersByIds(listOf(toUserId))
-                                .getOrDefault(emptyList())
-                                .firstOrNull()?.name ?: "Организатор"
-                            pendingTransfer = PendingTransferPrompt(
-                                tripId = chosenId,
-                                toUserId = toUserId,
-                                recipientName = recipientName,
-                                amountKopecks = totalAmount,
-                                requestIds = reqIds
-                            )
-                        } else {
-                            pendingTransfer = null
-                        }
-                    } else {
-                        pendingTransfer = null
-                    }
-                } else {
-                    pendingTransfer = null
-                }
-            }.onFailure {
-                if (nearestTrip == null) {
-                    pendingTransfer = null
-                }
-            }
+            reloadHomeData()
             delay(4_000L)
         }
     }
@@ -465,12 +477,27 @@ fun HomeScreen(
                             }
                         }
 
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .verticalScroll(scrollState)
+                        PullToRefreshBox(
+                            isRefreshing = isRefreshingHome,
+                            onRefresh = {
+                                coroutineScope.launch {
+                                    isRefreshingHome = true
+                                    try {
+                                        onRefreshFriends()
+                                        reloadHomeData()
+                                    } finally {
+                                        isRefreshingHome = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(scrollState)
+                            ) {
+                                Spacer(modifier = Modifier.height(10.dp))
 
                         // Блок ближайшей поездки (Хорошей поездки!)
                         val featuredTrip = nearestTrip
@@ -711,6 +738,7 @@ fun HomeScreen(
                         }
 
                         Spacer(modifier = Modifier.height(24.dp))
+                            }
                         }
                     }
                 }
@@ -746,9 +774,9 @@ fun HomeScreen(
 
         // Модальное окно с QR-кодом профиля; закрывается тапом по затемнённой области вокруг карточки
         if (showMyQrModal) {
-            MyProfileQrOverlay(
-                userName = userName,
-                inviteCode = resolvedInviteCode,
+            QrCodeModalOverlay(
+                title = userName,
+                code = resolvedInviteCode,
                 isLoading = isLoadingQrCode,
                 onDismiss = { showMyQrModal = false },
                 onScanQrClick = {
@@ -882,107 +910,5 @@ private fun StoryTile(
             maxLines = 3,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-/**
- * Оверлей с QR-кодом текущего пользователя для добавления в друзья.
- * Размеры адаптируются под ширину экрана с сохранением пропорций макета (327×464, QR 267×267, радиус 16dp).
- */
-@Composable
-private fun MyProfileQrOverlay(
-    userName: String,
-    inviteCode: String?,
-    isLoading: Boolean,
-    onDismiss: () -> Unit,
-    onScanQrClick: () -> Unit
-) {
-    val normalizedCode = inviteCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.56f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            )
-            .padding(horizontal = 31.dp, vertical = 24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 360.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                ),
-            shape = RoundedCornerShape(16.dp),
-            color = TWhite,
-            shadowElevation = 12.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.88f)
-                        .aspectRatio(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when {
-                        normalizedCode != null -> {
-                            QrCodeCanvas(
-                                content = normalizedCode,
-                                modifier = Modifier.fillMaxSize(),
-                                darkColor = Color(0xFF2D2D2D),
-                                lightColor = TWhite,
-                                quietZoneModules = 2
-                            )
-                        }
-                        isLoading -> {
-                            CircularProgressIndicator(
-                                color = TPurple,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        else -> {
-                            Text(
-                                text = "Не удалось загрузить QR-код",
-                                fontSize = 14.sp,
-                                color = TSecondaryText,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Text(
-                    text = userName,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TBlack,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(22.dp))
-
-                TPrimaryButton(
-                    text = "Сканировать QR-код",
-                    onClick = onScanQrClick,
-                    height = 54.dp
-                )
-            }
-        }
     }
 }
