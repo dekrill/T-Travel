@@ -73,6 +73,7 @@ import ru.ttravel.app.ui.components.TPrimaryButton
 import ru.ttravel.app.ui.components.TSearchField
 import ru.ttravel.app.ui.components.TripRole
 import ru.ttravel.app.ui.expenses.TTravelBottomTabBar
+import ru.ttravel.app.ui.expenses.formatEditableKopecks
 import ru.ttravel.app.ui.media.TripCoverBackground
 import ru.ttravel.app.ui.onboarding.AvatarPreset
 import ru.ttravel.app.ui.qr.QrCodeCanvas
@@ -91,6 +92,14 @@ data class FriendItem(
     val subtitle: String,
     val hat: CountryHat = CountryHat.NONE,
     val id: String? = null
+)
+
+data class PendingTransferPrompt(
+    val tripId: String,
+    val toUserId: String,
+    val recipientName: String,
+    val amountKopecks: Long,
+    val requestIds: List<String> = emptyList()
 )
 
 private val AllStoryTitles = listOf(
@@ -128,6 +137,7 @@ fun HomeScreen(
     tripsRefreshKey: Int = 0,
     onTripClick: (TripDto) -> Unit = {},
     onSplitBillClick: (TripDto) -> Unit = onTripClick,
+    onTransferRequestClick: (PendingTransferPrompt) -> Unit = {},
     onOrganizeTripClick: () -> Unit = {},
     onFriendAdded: (UserProfileDto) -> Unit = {},
     onRefreshFriends: () -> Unit = {},
@@ -139,33 +149,71 @@ fun HomeScreen(
     var bannerText by remember { mutableStateOf("Ссылка скопирована") }
     var nearestTrip by remember { mutableStateOf<TripDto?>(null) }
     var nearestTripRoleText by remember { mutableStateOf("Моя роль: Организатор") }
+    var pendingTransfer by remember { mutableStateOf<PendingTransferPrompt?>(null) }
 
     LaunchedEffect(tripsRefreshKey, selectedTab) {
         if (selectedTab != 0) return@LaunchedEffect
-        if (repository.isBackendConfigured) {
+        if (!repository.isBackendConfigured) {
+            nearestTrip = null
+            pendingTransfer = null
+            return@LaunchedEffect
+        }
+        while (true) {
             repository.fetchTrips().onSuccess { fetched ->
                 val chosen = selectNearestTrip(fetched, currentCalendarDate().toEpochDay())
                 nearestTrip = chosen
-                if (chosen != null) {
+                val chosenId = chosen?.id
+                if (chosen != null && !chosenId.isNullOrBlank()) {
                     val uid = repository.currentUserId()
                     var myMembership: ru.ttravel.app.data.model.TripMemberDto? = null
-                    val chosenId = chosen.id
-                    if (!chosenId.isNullOrBlank()) {
-                        repository.fetchTripMembers(chosenId).onSuccess { members ->
-                            myMembership = members.firstOrNull { it.userId == uid }
-                        }
+                    repository.fetchTripMembers(chosenId).onSuccess { members ->
+                        myMembership = members.firstOrNull { it.userId == uid }
                     }
                     nearestTripRoleText = resolveMyTripRoleText(
                         trip = chosen,
                         membership = myMembership,
                         currentUserId = uid
                     )
+
+                    val settlements = repository.fetchSettlements(chosenId).getOrDefault(emptyList())
+                    val myPending = settlements.filter {
+                        it.kind == "request" &&
+                            it.status == "pending" &&
+                            it.fromUserId == uid
+                    }
+                    if (myPending.isNotEmpty()) {
+                        val targetGroup = myPending
+                            .groupBy { it.toUserId }
+                            .maxByOrNull { (_, list) -> list.sumOf { it.amountKopecks } }
+                        if (targetGroup != null) {
+                            val toUserId = targetGroup.key
+                            val totalAmount = targetGroup.value.sumOf { it.amountKopecks }
+                            val reqIds = targetGroup.value.mapNotNull { it.id }
+                            val recipientName = repository.fetchUsersByIds(listOf(toUserId))
+                                .getOrDefault(emptyList())
+                                .firstOrNull()?.name ?: "Организатор"
+                            pendingTransfer = PendingTransferPrompt(
+                                tripId = chosenId,
+                                toUserId = toUserId,
+                                recipientName = recipientName,
+                                amountKopecks = totalAmount,
+                                requestIds = reqIds
+                            )
+                        } else {
+                            pendingTransfer = null
+                        }
+                    } else {
+                        pendingTransfer = null
+                    }
+                } else {
+                    pendingTransfer = null
                 }
             }.onFailure {
-                nearestTrip = null
+                if (nearestTrip == null) {
+                    pendingTransfer = null
+                }
             }
-        } else {
-            nearestTrip = null
+            delay(4_000L)
         }
     }
 
@@ -427,11 +475,14 @@ fun HomeScreen(
                         // Блок ближайшей поездки (Хорошей поездки!)
                         val featuredTrip = nearestTrip
                         if (featuredTrip != null) {
+                            val activePending = pendingTransfer?.takeIf { it.tripId == featuredTrip.id }
                             HomeNearestTripCard(
                                 trip = featuredTrip,
                                 roleText = nearestTripRoleText,
+                                pendingTransfer = activePending,
                                 onOpenTrip = { onTripClick(featuredTrip) },
-                                onSplitBillClick = { onSplitBillClick(featuredTrip) }
+                                onSplitBillClick = { onSplitBillClick(featuredTrip) },
+                                onTransferRequestClick = { prompt -> onTransferRequestClick(prompt) }
                             )
 
                             Spacer(modifier = Modifier.height(14.dp))
@@ -713,8 +764,10 @@ fun HomeScreen(
 private fun HomeNearestTripCard(
     trip: TripDto,
     roleText: String,
+    pendingTransfer: PendingTransferPrompt?,
     onOpenTrip: () -> Unit,
-    onSplitBillClick: () -> Unit
+    onSplitBillClick: () -> Unit,
+    onTransferRequestClick: (PendingTransferPrompt) -> Unit
 ) {
     val hasCover = !trip.coverUrl.isNullOrBlank()
     val titleColor = if (hasCover) Color.White else Color(0xFF303030)
@@ -788,8 +841,18 @@ private fun HomeNearestTripCard(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 TPrimaryButton(
-                    text = "Поделить счет",
-                    onClick = onSplitBillClick,
+                    text = if (pendingTransfer != null) {
+                        "Перевести ${formatEditableKopecks(pendingTransfer.amountKopecks)}₽"
+                    } else {
+                        "Поделить счет"
+                    },
+                    onClick = {
+                        if (pendingTransfer != null) {
+                            onTransferRequestClick(pendingTransfer)
+                        } else {
+                            onSplitBillClick()
+                        }
+                    },
                     height = 54.dp
                 )
             }

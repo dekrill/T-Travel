@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import ru.ttravel.app.data.local.LocalKeyValueStore
 import ru.ttravel.app.data.model.CardDto
 import ru.ttravel.app.data.model.CountryDto
 import ru.ttravel.app.data.model.CreateExpenseWithSplitsRpc
@@ -38,6 +39,66 @@ class TTravelRepository(
 
     val isBackendConfigured: Boolean
         get() = SupabaseClientProvider.isConfigured
+
+    fun getSavedRegisteredUserName(): String? =
+        LocalKeyValueStore.getString(REGISTERED_USER_NAME_KEY)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun saveRegisteredUserName(name: String) {
+        val clean = name.trim()
+        if (clean.isNotEmpty()) {
+            LocalKeyValueStore.putString(REGISTERED_USER_NAME_KEY, clean)
+        }
+    }
+
+    /**
+     * Регистрирует пользователя с указанным именем в Supabase (создаёт анонимную сессию
+     * и профиль в `public.users`, либо обновляет имя уже созданного профиля устройства).
+     */
+    suspend fun registerUser(
+        name: String,
+        avatarPreset: String = "male"
+    ): Result<UserProfileDto> = runCatching {
+        check(isBackendConfigured) { "Supabase is not configured" }
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Имя не может быть пустым" }
+
+        client.auth.awaitInitialization()
+        if (client.auth.currentSessionOrNull() == null) {
+            client.auth.signInAnonymously()
+        }
+        val uid = checkNotNull(client.auth.currentUserOrNull()?.id) { "Failed to get auth user id" }
+
+        val existing = client.postgrest.from("users")
+            .select { filter { eq("id", uid) } }
+            .decodeList<UserProfileDto>()
+            .firstOrNull()
+
+        val savedProfile = if (existing == null) {
+            val created = UserProfileDto(
+                id = uid,
+                name = cleanName,
+                avatarPreset = avatarPreset
+            )
+            client.postgrest.from("users")
+                .upsert(created) { select() }
+                .decodeSingle<UserProfileDto>()
+        } else {
+            client.postgrest.from("users")
+                .update(
+                    {
+                        set("name", cleanName)
+                        set("avatar_preset", avatarPreset)
+                    }
+                ) {
+                    filter { eq("id", uid) }
+                    select()
+                }
+                .decodeList<UserProfileDto>()
+                .firstOrNull() ?: existing.copy(name = cleanName, avatarPreset = avatarPreset)
+        }
+        saveRegisteredUserName(savedProfile.name)
+        savedProfile
+    }
 
     suspend fun ensureSignedIn(
         defaultName: String,
@@ -134,18 +195,31 @@ class TTravelRepository(
     }
 
     suspend fun fetchTrips(): Result<List<TripDto>> = runCatching {
+        val uid = currentUserId()
+        if (uid.isNullOrBlank()) return@runCatching emptyList()
+
+        val myMemberTripIds = client.postgrest.from("trip_members")
+            .select { filter { eq("user_id", uid) } }
+            .decodeList<TripMemberDto>()
+            .map { it.tripId }
+            .toSet()
+
         val trips = client.postgrest.from("trips")
             .select { order("start_date", Order.DESCENDING) }
             .decodeList<TripDto>()
-        offlineStore.cacheTrips(trips)
+            .filter { it.createdBy == uid || (it.id != null && it.id in myMemberTripIds) }
+
+        offlineStore.cacheTrips(trips, userId = uid)
         trips
     }.recoverCatching { err ->
-        val cached = offlineStore.getCachedTrips()
+        val uid = currentUserId()
+        val cached = offlineStore.getCachedTrips(userId = uid)
         if (cached.isNotEmpty()) cached else throw err
     }
 
     suspend fun createTrip(trip: TripDto): Result<TripDto> = runCatching {
-        val uid = currentUserId() ?: ensureSignedIn(defaultName = "Кирилл").getOrThrow().id
+        val fallbackName = getSavedRegisteredUserName() ?: "Путешественник"
+        val uid = currentUserId() ?: ensureSignedIn(defaultName = fallbackName).getOrThrow().id
         val tripToInsert = if (trip.createdBy.isBlank() || trip.createdBy != uid) {
             trip.copy(createdBy = uid)
         } else {
@@ -184,10 +258,11 @@ class TTravelRepository(
         val updated = rows.firstOrNull()
             ?: error("Поездка не обновлена (нет прав организатора или миграция RLS не применена)")
 
-        val cached = offlineStore.getCachedTrips().map {
+        val uid = currentUserId()
+        val cached = offlineStore.getCachedTrips(userId = uid).map {
             if (it.id == tripId) updated else it
         }
-        offlineStore.cacheTrips(cached)
+        offlineStore.cacheTrips(cached, userId = uid)
         updated
     }
 
@@ -222,10 +297,11 @@ class TTravelRepository(
         val updated = rows.firstOrNull()
             ?: error("Не удалось обновить обложку поездки")
 
-        val cached = offlineStore.getCachedTrips().map {
+        val uid = currentUserId()
+        val cached = offlineStore.getCachedTrips(userId = uid).map {
             if (it.id == tripId) updated else it
         }
-        offlineStore.cacheTrips(cached)
+        offlineStore.cacheTrips(cached, userId = uid)
         updated
     }
 
@@ -275,8 +351,9 @@ class TTravelRepository(
         client.postgrest.from("trips").delete {
             filter { eq("id", tripId) }
         }
-        val cached = offlineStore.getCachedTrips().filterNot { it.id == tripId }
-        offlineStore.cacheTrips(cached)
+        val uid = currentUserId()
+        val cached = offlineStore.getCachedTrips(userId = uid).filterNot { it.id == tripId }
+        offlineStore.cacheTrips(cached, userId = uid)
     }
 
     suspend fun leaveTrip(tripId: String): Result<Unit> = runCatching {
@@ -287,8 +364,8 @@ class TTravelRepository(
                 eq("user_id", uid)
             }
         }
-        val cached = offlineStore.getCachedTrips().filterNot { it.id == tripId }
-        offlineStore.cacheTrips(cached)
+        val cached = offlineStore.getCachedTrips(userId = uid).filterNot { it.id == tripId }
+        offlineStore.cacheTrips(cached, userId = uid)
     }
 
     suspend fun joinTripByCode(inviteCode: String): Result<String> = runCatching {
@@ -625,6 +702,36 @@ class TTravelRepository(
         }
     }
 
+    /**
+     * Подтверждает и завершает ранее выставленный запрос перевода (`kind = "request", status = "pending"`),
+     * превращая его в выполненный перевод (`kind = "transfer", status = "completed"`).
+     */
+    suspend fun completePendingTransferRequest(
+        settlementId: String,
+        amountKopecks: Long,
+        fromCardId: String? = null
+    ): Result<SettlementDto?> = runCatching {
+        client.postgrest.from("settlements").update(
+            {
+                set("kind", "transfer")
+                set("status", "completed")
+                set("amount_kopecks", amountKopecks)
+                set("from_card_id", fromCardId)
+            }
+        ) {
+            filter { eq("id", settlementId) }
+            select()
+        }.decodeList<SettlementDto>().firstOrNull()
+    }
+
+    suspend fun deleteSettlements(settlementIds: List<String>): Result<Unit> = runCatching {
+        val unique = settlementIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return@runCatching
+        client.postgrest.from("settlements").delete {
+            filter { isIn("id", unique) }
+        }
+    }
+
     suspend fun syncPendingQueue(): Int {
         val pending = offlineStore.getPendingOperations()
         var syncedCount = 0
@@ -703,5 +810,9 @@ class TTravelRepository(
             .select { filter { eq("invite_code", code) } }
             .decodeList<UserProfileDto>()
             .firstOrNull()
+    }
+
+    private companion object {
+        const val REGISTERED_USER_NAME_KEY = "registered_user_name"
     }
 }

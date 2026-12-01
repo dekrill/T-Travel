@@ -63,12 +63,14 @@ class OfflineSyncStore(
         LocalKeyValueStore.putString(KEY_PENDING_OPS, json.encodeToString(list))
     }
 
-    fun cacheTrips(trips: List<TripDto>) {
-        LocalKeyValueStore.putString(KEY_CACHED_TRIPS, json.encodeToString(trips))
+    fun cacheTrips(trips: List<TripDto>, userId: String? = null) {
+        val suffix = userId?.takeIf { it.isNotBlank() } ?: "anon"
+        LocalKeyValueStore.putString("${KEY_CACHED_TRIPS}_$suffix", json.encodeToString(trips))
     }
 
-    fun getCachedTrips(): List<TripDto> {
-        val raw = LocalKeyValueStore.getString(KEY_CACHED_TRIPS) ?: return emptyList()
+    fun getCachedTrips(userId: String? = null): List<TripDto> {
+        val suffix = userId?.takeIf { it.isNotBlank() } ?: "anon"
+        val raw = LocalKeyValueStore.getString("${KEY_CACHED_TRIPS}_$suffix") ?: return emptyList()
         return runCatching { json.decodeFromString<List<TripDto>>(raw) }
             .getOrDefault(emptyList())
     }

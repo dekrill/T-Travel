@@ -63,6 +63,7 @@ import ru.ttravel.app.theme.TRedSoft
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TWhite
 import ru.ttravel.app.ui.components.formatRubles
+import ru.ttravel.app.ui.expenses.ExpenseDbMapper
 import ru.ttravel.app.ui.expenses.TTravelBottomTabBar
 import ru.ttravel.app.ui.media.TripCoverBackground
 import ru.ttravel.app.ui.media.rememberGalleryImagePicker
@@ -447,17 +448,27 @@ fun TripDetailScreen(
                                             coroutineScope.launch {
                                                 var sent = 0
                                                 for (transfer in minimalTransfers) {
-                                                    repository.createSettlementOfflineFirst(
-                                                        tripId = tripId,
-                                                        fromUserId = transfer.fromUserId,
-                                                        toUserId = transfer.toUserId,
-                                                        amountKopecks = transfer.amountKopecks,
-                                                        kind = "request"
-                                                    ).onSuccess { sent++ }
+                                                    val alreadyPending = settlements.any {
+                                                        it.kind == "request" &&
+                                                            it.status == "pending" &&
+                                                            it.fromUserId == transfer.fromUserId &&
+                                                            it.toUserId == transfer.toUserId &&
+                                                            it.amountKopecks == transfer.amountKopecks
+                                                    }
+                                                    if (!alreadyPending) {
+                                                        repository.createSettlementOfflineFirst(
+                                                            tripId = tripId,
+                                                            fromUserId = transfer.fromUserId,
+                                                            toUserId = transfer.toUserId,
+                                                            amountKopecks = transfer.amountKopecks,
+                                                            kind = "request"
+                                                        ).onSuccess { sent++ }
+                                                    }
                                                 }
+                                                settlements = repository.fetchSettlements(tripId).getOrDefault(settlements)
                                                 isRequestingDebts = false
                                                 snackbarHostState.showSnackbar(
-                                                    if (sent > 0) "Запрос на перевод отправлен ($sent)" else "Не удалось отправить запрос"
+                                                    if (sent > 0) "Запрос на перевод отправлен ($sent)" else "Запрос уже отправлен"
                                                 )
                                             }
                                         }
@@ -541,7 +552,7 @@ fun TripDetailScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 dayExpenses.forEach { expense ->
                                     val splits = splitsByExpenseId[expense.id].orEmpty()
-                                    val userDeltaKopecks = computeUserDeltaForExpense(
+                                    val userDeltaKopecks = ExpenseDbMapper.computeUserDeltaForExpense(
                                         expense = expense,
                                         splits = splits,
                                         currentUserId = currentUserId
@@ -718,19 +729,6 @@ private fun ExpenseFeedRow(
             )
         }
     }
-}
-
-private fun computeUserDeltaForExpense(
-    expense: ExpenseDto,
-    splits: List<ExpenseSplitDto>,
-    currentUserId: String?
-): Long {
-    if (currentUserId.isNullOrBlank()) return 0L
-    if (expense.paidByUserId == currentUserId) {
-        return -expense.splitAmountKopecks
-    }
-    val mySplit = splits.firstOrNull { it.userId == currentUserId }
-    return mySplit?.shareAmountKopecks ?: 0L
 }
 
 private fun formatTripDuration(startIso: String, endIso: String): String {

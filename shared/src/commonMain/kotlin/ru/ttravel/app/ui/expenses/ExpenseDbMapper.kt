@@ -27,7 +27,8 @@ object ExpenseDbMapper {
         if (expense.paidByUserId == currentUserId) {
             return -expense.splitAmountKopecks
         }
-        return splits.firstOrNull { it.userId == currentUserId }?.shareAmountKopecks ?: 0L
+        val myShare = splits.firstOrNull { it.userId == currentUserId }?.shareAmountKopecks ?: 0L
+        return -myShare
     }
 
     fun formatDateGroup(occurredAt: String?): String {
@@ -136,55 +137,59 @@ object ExpenseDbMapper {
         usersById: Map<String, UserProfileDto>,
         currentUserId: String?
     ): List<PaymentFeedItemUi> {
-        val expenseItems = expenses.map { exp ->
-            val signAmount = if (exp.paidByUserId == currentUserId) {
-                -exp.totalAmountKopecks
-            } else {
-                exp.totalAmountKopecks
+        // В персональной ленте «Платежи» показываем только собственные покупки текущего пользователя,
+        // а не чужие траты в виде зелёного прихода.
+        val expenseItems = expenses
+            .filter { it.paidByUserId == currentUserId }
+            .map { exp ->
+                val cardLabel = when {
+                    exp.paymentType == "cash" -> "Наличные"
+                    exp.cardId != null -> cardsById[exp.cardId]?.title ?: "Карта"
+                    else -> "Карта"
+                }
+                val iconType = when {
+                    "транспорт" in exp.category.lowercase() -> PaymentFeedIconType.TRANSPORT
+                    "маркет" in exp.category.lowercase() || "магазин" in exp.category.lowercase() ->
+                        PaymentFeedIconType.SUPERMARKET
+                    else -> PaymentFeedIconType.DEFAULT
+                }
+                val cashbackLabel = if (exp.cashbackKopecks > 0L) {
+                    "+${exp.cashbackKopecks / 100L}"
+                } else {
+                    null
+                }
+                PaymentFeedItemUi(
+                    id = "exp_${exp.id ?: exp.idempotencyKey}",
+                    dateGroup = formatDateGroup(exp.occurredAt),
+                    title = exp.merchantName,
+                    category = exp.category,
+                    amountKopecks = -exp.totalAmountKopecks,
+                    cardTitle = cardLabel,
+                    cashbackBadge = cashbackLabel,
+                    iconType = iconType
+                )
             }
-            val cardLabel = when {
-                exp.paymentType == "cash" -> "Наличные"
-                exp.cardId != null -> cardsById[exp.cardId]?.title ?: "Карта"
-                else -> "Карта"
-            }
-            val iconType = when {
-                "транспорт" in exp.category.lowercase() -> PaymentFeedIconType.TRANSPORT
-                "маркет" in exp.category.lowercase() || "магазин" in exp.category.lowercase() ->
-                    PaymentFeedIconType.SUPERMARKET
-                else -> PaymentFeedIconType.DEFAULT
-            }
-            val cashbackLabel = if (exp.cashbackKopecks > 0L) {
-                "+${exp.cashbackKopecks / 100L}"
+
+        // В личной ленте «Платежи» показываем только выполненные переводы (kind == "transfer", status == "completed"),
+        // чтобы неподтверждённый запрос на перевод не выглядел как уже списанная/переведённая сумма.
+        val settlementItems = settlements.mapNotNull { st ->
+            if (st.kind == "transfer" && st.status == "completed") {
+                val isOutgoing = st.fromUserId == currentUserId
+                val peerId = if (isOutgoing) st.toUserId else st.fromUserId
+                val peerName = usersById[peerId]?.name ?: "Участник"
+                val cardLabel = st.fromCardId?.let { cardsById[it]?.title } ?: "Перевод"
+                PaymentFeedItemUi(
+                    id = "set_${st.id ?: st.idempotencyKey}",
+                    dateGroup = formatDateGroup(st.createdAt),
+                    title = peerName,
+                    category = "Переводы",
+                    amountKopecks = if (isOutgoing) -st.amountKopecks else st.amountKopecks,
+                    cardTitle = cardLabel,
+                    iconType = PaymentFeedIconType.TRANSFER
+                )
             } else {
                 null
             }
-            PaymentFeedItemUi(
-                id = "exp_${exp.id ?: exp.idempotencyKey}",
-                dateGroup = formatDateGroup(exp.occurredAt),
-                title = exp.merchantName,
-                category = exp.category,
-                amountKopecks = signAmount,
-                cardTitle = cardLabel,
-                cashbackBadge = cashbackLabel,
-                iconType = iconType
-            )
-        }
-
-        val settlementItems = settlements.map { st ->
-            val isOutgoing = st.fromUserId == currentUserId
-            val peerId = if (isOutgoing) st.toUserId else st.fromUserId
-            val peerName = usersById[peerId]?.name ?: "Участник"
-            val category = if (st.kind == "request") "Запрос перевода" else "Переводы"
-            val cardLabel = st.fromCardId?.let { cardsById[it]?.title } ?: "Перевод"
-            PaymentFeedItemUi(
-                id = "set_${st.id ?: st.idempotencyKey}",
-                dateGroup = formatDateGroup(st.createdAt),
-                title = peerName,
-                category = category,
-                amountKopecks = if (isOutgoing) -st.amountKopecks else st.amountKopecks,
-                cardTitle = cardLabel,
-                iconType = PaymentFeedIconType.TRANSFER
-            )
         }
 
         return expenseItems + settlementItems
