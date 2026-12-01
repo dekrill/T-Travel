@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import ru.ttravel.app.data.model.TripDto
 import ru.ttravel.app.data.repository.TTravelRepository
 import ru.ttravel.app.theme.*
+import ru.ttravel.app.ui.components.TBudgetProgressBar
 import ru.ttravel.app.ui.components.TPrimaryButton
 import ru.ttravel.app.ui.components.TSearchField
 import ru.ttravel.app.ui.media.TripCoverBackground
@@ -39,6 +40,7 @@ data class TripUiModel(
     val sectionHeader: String,
     val roleText: String,
     val durationText: String,
+    val spentKopecks: Long = 0L,
     val originalDto: TripDto
 )
 
@@ -49,6 +51,7 @@ private val FallbackTrips = listOf(
         sectionHeader = "Запланирована на 2026 год",
         roleText = "Моя роль: Организатор",
         durationText = "Время путешествия: 10 дней",
+        spentKopecks = 1221600L,
         originalDto = TripDto(
             id = "trip_chuvachki",
             title = "ЧУВАЧКИ",
@@ -66,13 +69,14 @@ private val FallbackTrips = listOf(
         sectionHeader = "2026 год",
         roleText = "Роль Полины: Переводчик",
         durationText = "Время путешествия: 14 дней",
+        spentKopecks = 1221600L,
         originalDto = TripDto(
             id = "trip_china",
             title = "Китай",
             countryCode = "CN",
             startDate = "2026-06-01",
             endDate = "2026-06-15",
-            budgetKopecks = 12000000L,
+            budgetKopecks = 15000000L,
             status = "completed",
             createdBy = "kirill"
         )
@@ -83,6 +87,7 @@ private val FallbackTrips = listOf(
         sectionHeader = "2025 год",
         roleText = "Роль Полины: Гид",
         durationText = "Время путешествия: 21 день",
+        spentKopecks = 8400000L,
         originalDto = TripDto(
             id = "trip_thailand",
             title = "Тайланд",
@@ -100,6 +105,7 @@ private val FallbackTrips = listOf(
         sectionHeader = "2025 год",
         roleText = "Роль Полины: Гид",
         durationText = "Время путешествия: 7 дней",
+        spentKopecks = 3500000L,
         originalDto = TripDto(
             id = "trip_belarus",
             title = "Беларусь",
@@ -134,6 +140,12 @@ fun TripsScreen(
             val currentUid = repository.currentUserId()
             val rolesByTripId = repository.fetchMyTripRoles().getOrDefault(emptyMap())
             repository.fetchTrips().onSuccess { fetched ->
+                val tripIds = fetched.mapNotNull { it.id }
+                val expensesByTrip = repository.fetchExpensesForTrips(tripIds)
+                    .getOrDefault(emptyList())
+                    .filter { it.status != "disputed" && it.tripId.isNotBlank() }
+                    .groupBy { it.tripId }
+                    .mapValues { (_, list) -> list.sumOf { it.totalAmountKopecks } }
                 tripsList = fetched.map { dto ->
                     val durationDays = formatDurationDaysRu(dto.startDate, dto.endDate)
                     val year = dto.startDate.take(4)
@@ -152,6 +164,7 @@ fun TripsScreen(
                             currentUserId = currentUid
                         ),
                         durationText = "Время путешествия: $durationDays",
+                        spentKopecks = dto.id?.let { expensesByTrip[it] } ?: 0L,
                         originalDto = dto
                     )
                 }
@@ -281,6 +294,8 @@ fun TripsScreen(
                                     roleText = item.roleText,
                                     durationText = item.durationText,
                                     coverUrl = item.originalDto.coverUrl,
+                                    spentKopecks = item.spentKopecks,
+                                    budgetKopecks = item.originalDto.budgetKopecks ?: 0L,
                                     onClick = { onTripClick(item.originalDto) },
                                     modifier = Modifier.padding(
                                         bottom = if (cardIndex < tripsInSection.lastIndex) 20.dp else 0.dp
@@ -319,6 +334,8 @@ fun TMiniTripCard(
     roleText: String,
     durationText: String,
     coverUrl: String?,
+    spentKopecks: Long = 0L,
+    budgetKopecks: Long = 0L,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -331,7 +348,7 @@ fun TMiniTripCard(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 134.dp),
+            .defaultMinSize(minHeight = 144.dp),
         shape = RoundedCornerShape(26.dp),
         color = TWhite,
         shadowElevation = 6.dp
@@ -339,7 +356,7 @@ fun TMiniTripCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 134.dp)
+                .defaultMinSize(minHeight = 144.dp)
         ) {
             if (hasCover) {
                 TripCoverBackground(
@@ -351,8 +368,8 @@ fun TMiniTripCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 134.dp)
-                    .padding(horizontal = 25.dp, vertical = 20.dp),
+                    .defaultMinSize(minHeight = 144.dp)
+                    .padding(horizontal = 25.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -379,7 +396,15 @@ fun TMiniTripCard(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    TBudgetProgressBar(
+                        spentKopecks = spentKopecks,
+                        budgetKopecks = budgetKopecks,
+                        compact = true
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
                 Column(modifier = Modifier.fillMaxWidth()) {
