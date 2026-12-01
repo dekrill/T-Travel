@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.ttravel.app.data.model.CountryDto
 import ru.ttravel.app.data.model.TripDto
@@ -72,6 +73,7 @@ import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TWhite
 import ru.ttravel.app.theme.TYellow
 import ru.ttravel.app.ui.media.rememberGalleryImagePicker
+import ru.ttravel.app.ui.qr.QrCodeModalOverlay
 
 @Composable
 fun EditTripScreen(
@@ -94,6 +96,7 @@ fun EditTripScreen(
     onTripCoverUpdated: (TripDto) -> Unit = {},
     onTripSaved: (TripDto) -> Unit,
     onTripDeletedOrLeft: () -> Unit,
+    refreshKey: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val tripId = trip?.id
@@ -112,6 +115,8 @@ fun EditTripScreen(
     var isUploadingCover by remember { mutableStateOf(false) }
     var isDeletingOrLeaving by remember { mutableStateOf(false) }
     var showConfirmDangerDialog by remember { mutableStateOf(false) }
+    var showTripQrModal by remember { mutableStateOf(false) }
+    var wasTripQrModalOpen by remember { mutableStateOf(false) }
     var validationAttempted by remember { mutableStateOf(false) }
 
     var isOrganizer by remember { mutableStateOf(trip?.createdBy == currentUserId) }
@@ -150,8 +155,8 @@ fun EditTripScreen(
     var availableUsers by remember { mutableStateOf<List<UserProfileDto>>(emptyList()) }
     val selectedMemberIds = remember { mutableStateListOf<String>() }
 
-    LaunchedEffect(tripId) {
-        if (!repository.isBackendConfigured || tripId.isNullOrBlank()) return@LaunchedEffect
+    suspend fun reloadMembersAndFriends() {
+        if (!repository.isBackendConfigured || tripId.isNullOrBlank()) return
 
         val members = repository.fetchTripMembers(tripId).getOrDefault(emptyList())
         val myMember = members.firstOrNull { it.userId == currentUserId }
@@ -162,9 +167,19 @@ fun EditTripScreen(
             .map { it.userId }
             .filter { it != organizerId && it != currentUserId }
             .distinct()
+        val prevInitial = initialMemberIds.toSet()
+        if (prevInitial.isEmpty()) {
+            selectedMemberIds.clear()
+            selectedMemberIds.addAll(currentNonOrganizerIds)
+        } else {
+            // Добавляем новых участников (например, зашедших по QR), сохраняя локально переключённые галочки
+            currentNonOrganizerIds.forEach { memberId ->
+                if (memberId !in prevInitial && memberId !in selectedMemberIds) {
+                    selectedMemberIds.add(memberId)
+                }
+            }
+        }
         initialMemberIds = currentNonOrganizerIds
-        selectedMemberIds.clear()
-        selectedMemberIds.addAll(currentNonOrganizerIds)
 
         val friends = repository.fetchFriends().getOrDefault(emptyList())
         val friendIds = friends.map { it.id }.toSet()
@@ -176,6 +191,23 @@ fun EditTripScreen(
         }
         availableUsers = (friends + extraProfiles).distinctBy { it.id }
             .filter { it.id != currentUserId && it.id != organizerId }
+    }
+
+    LaunchedEffect(tripId, refreshKey) {
+        reloadMembersAndFriends()
+    }
+
+    LaunchedEffect(showTripQrModal) {
+        if (showTripQrModal) {
+            wasTripQrModalOpen = true
+            while (true) {
+                reloadMembersAndFriends()
+                delay(2_500L)
+            }
+        } else if (wasTripQrModalOpen) {
+            wasTripQrModalOpen = false
+            reloadMembersAndFriends()
+        }
     }
 
     val isTitleValid = title.trim().isNotEmpty()
@@ -562,7 +594,7 @@ fun EditTripScreen(
                         }
                     }
                 },
-                onScanQrClick = onScanQrClick
+                onScanQrClick = { showTripQrModal = true }
             )
 
             Spacer(modifier = Modifier.height(22.dp))
@@ -720,6 +752,19 @@ fun EditTripScreen(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
+
+        if (showTripQrModal) {
+            QrCodeModalOverlay(
+                title = trip?.title ?: title.ifBlank { "Поездка" },
+                code = trip?.inviteCode,
+                isLoading = false,
+                onDismiss = { showTripQrModal = false },
+                onScanQrClick = {
+                    showTripQrModal = false
+                    onScanQrClick()
+                }
+            )
+        }
     }
 }
 

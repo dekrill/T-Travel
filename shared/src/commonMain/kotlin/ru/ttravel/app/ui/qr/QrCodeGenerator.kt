@@ -2,12 +2,39 @@ package ru.ttravel.app.ui.qr
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ru.ttravel.app.theme.TBlack
+import ru.ttravel.app.theme.TPurple
+import ru.ttravel.app.theme.TSecondaryText
+import ru.ttravel.app.theme.TWhite
+import ru.ttravel.app.ui.components.TPrimaryButton
 import kotlin.math.abs
 
 /**
@@ -416,6 +443,108 @@ fun QrCodeCanvas(
                         size = Size(moduleSize + 0.5f, moduleSize + 0.5f)
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Единый модальный оверлей с QR-кодом (для профиля или поездки) и кнопкой сканирования.
+ * Закрывается тапом по затемнённой области вокруг белой карточки.
+ */
+@Composable
+fun QrCodeModalOverlay(
+    title: String,
+    code: String?,
+    isLoading: Boolean = false,
+    onDismiss: () -> Unit,
+    onScanQrClick: () -> Unit
+) {
+    val normalizedCode = code?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.56f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .padding(horizontal = 31.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 360.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = RoundedCornerShape(16.dp),
+            color = TWhite,
+            shadowElevation = 12.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.88f)
+                        .aspectRatio(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        normalizedCode != null -> {
+                            QrCodeCanvas(
+                                content = normalizedCode,
+                                modifier = Modifier.fillMaxSize(),
+                                darkColor = Color(0xFF2D2D2D),
+                                lightColor = TWhite,
+                                quietZoneModules = 2
+                            )
+                        }
+                        isLoading -> {
+                            CircularProgressIndicator(
+                                color = TPurple,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "Не удалось загрузить QR-код",
+                                fontSize = 14.sp,
+                                color = TSecondaryText,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = title,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TBlack,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                TPrimaryButton(
+                    text = "Сканировать QR-код",
+                    onClick = onScanQrClick,
+                    height = 54.dp
+                )
             }
         }
     }

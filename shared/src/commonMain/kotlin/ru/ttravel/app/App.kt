@@ -223,6 +223,7 @@ fun App() {
     }
     var paymentsTotalSpentKopecks by remember { mutableStateOf(0L) }
     var paymentsTotalTransfersKopecks by remember { mutableStateOf(0L) }
+    var isRefreshingPayments by remember { mutableStateOf(false) }
     val paymentsFeedItems = remember { mutableStateListOf<PaymentFeedItemUi>() }
     val paymentTransferTargetById = remember { mutableStateMapOf<String, Pair<String, String>>() }
     val paymentPendingRequestIdByFeedId = remember { mutableStateMapOf<String, String>() }
@@ -260,13 +261,16 @@ fun App() {
         val users = repository.fetchUsersByIds(memberIds).getOrDefault(emptyList())
         val memberByUserId = members.associateBy { it.userId }
         val allParticipants = users.map { profile ->
-            ExpenseDbMapper.toTripParticipantUi(profile, memberByUserId[profile.id], organizerId)
+            val base = ExpenseDbMapper.toTripParticipantUi(profile, memberByUserId[profile.id], organizerId)
+            if (profile.id == currentUid) {
+                base.copy(subtitle = "${base.subtitle} • Вы")
+            } else {
+                base
+            }
         }
-        val otherParticipants = allParticipants.filter { it.id != currentUid }
-        val resolvedParticipants = otherParticipants.ifEmpty { allParticipants }
-        if (resolvedParticipants.isNotEmpty()) {
+        if (allParticipants.isNotEmpty()) {
             splitParticipants.clear()
-            splitParticipants.addAll(resolvedParticipants)
+            splitParticipants.addAll(allParticipants)
         }
 
         if (currentRoute == AppRoute.SELECT_OPERATION_TO_SPLIT) {
@@ -300,59 +304,64 @@ fun App() {
         }
     }
 
+    suspend fun refreshPaymentsData() {
+        if (!repository.isBackendConfigured) return
+        val currentUid = repository.currentUserId()
+        val trips = repository.fetchTrips().getOrDefault(emptyList())
+        val tripIds = trips.mapNotNull { it.id }
+        val expenses = repository.fetchExpensesForTrips(tripIds).getOrDefault(emptyList())
+        val settlements = repository.fetchSettlementsForTrips(tripIds).getOrDefault(emptyList())
+        val userIds = buildSet {
+            expenses.forEach { add(it.paidByUserId) }
+            settlements.forEach {
+                add(it.fromUserId)
+                add(it.toUserId)
+            }
+        }.toList()
+        val usersById = repository.fetchUsersByIds(userIds).getOrDefault(emptyList()).associateBy { it.id }
+        val dbCards = repository.fetchCards().getOrDefault(emptyList())
+        val cardsById = dbCards.mapNotNull { c -> c.id?.let { it to c } }.toMap()
+
+        if (dbCards.any { it.balanceKopecks > 0L }) {
+            paymentCards.clear()
+            paymentCards.addAll(dbCards.map { ExpenseDbMapper.toPaymentCardUi(it) })
+        }
+
+        paymentsTotalSpentKopecks = expenses
+            .filter { it.status != "disputed" && it.paidByUserId == currentUid }
+            .sumOf { it.totalAmountKopecks }
+        paymentsTotalTransfersKopecks = settlements
+            .filter { it.kind == "transfer" && it.status == "completed" && it.fromUserId == currentUid }
+            .sumOf { it.amountKopecks }
+
+        paymentTransferTargetById.clear()
+        paymentPendingRequestIdByFeedId.clear()
+        settlements.forEach { st ->
+            if (st.kind == "request" && st.status == "pending" && st.fromUserId == currentUid) {
+                val feedId = "set_${st.id ?: st.idempotencyKey}"
+                paymentTransferTargetById[feedId] = st.tripId to st.toUserId
+                val requestId = st.id
+                if (!requestId.isNullOrBlank()) {
+                    paymentPendingRequestIdByFeedId[feedId] = requestId
+                }
+            }
+        }
+
+        paymentsFeedItems.clear()
+        paymentsFeedItems.addAll(
+            ExpenseDbMapper.toPaymentFeedItems(
+                expenses = expenses,
+                settlements = settlements,
+                cardsById = cardsById,
+                usersById = usersById,
+                currentUserId = currentUid
+            )
+        )
+    }
+
     LaunchedEffect(currentRoute, tripsRefreshKey) {
         if ((currentRoute == AppRoute.PAYMENTS || currentRoute == AppRoute.TRANSFER_DEBT) && repository.isBackendConfigured) {
-            val currentUid = repository.currentUserId()
-            val trips = repository.fetchTrips().getOrDefault(emptyList())
-            val tripIds = trips.mapNotNull { it.id }
-            val expenses = repository.fetchExpensesForTrips(tripIds).getOrDefault(emptyList())
-            val settlements = repository.fetchSettlementsForTrips(tripIds).getOrDefault(emptyList())
-            val userIds = buildSet {
-                expenses.forEach { add(it.paidByUserId) }
-                settlements.forEach {
-                    add(it.fromUserId)
-                    add(it.toUserId)
-                }
-            }.toList()
-            val usersById = repository.fetchUsersByIds(userIds).getOrDefault(emptyList()).associateBy { it.id }
-            val dbCards = repository.fetchCards().getOrDefault(emptyList())
-            val cardsById = dbCards.mapNotNull { c -> c.id?.let { it to c } }.toMap()
-
-            if (dbCards.any { it.balanceKopecks > 0L }) {
-                paymentCards.clear()
-                paymentCards.addAll(dbCards.map { ExpenseDbMapper.toPaymentCardUi(it) })
-            }
-
-            paymentsTotalSpentKopecks = expenses
-                .filter { it.status != "disputed" && it.paidByUserId == currentUid }
-                .sumOf { it.totalAmountKopecks }
-            paymentsTotalTransfersKopecks = settlements
-                .filter { it.kind == "transfer" && it.status == "completed" && it.fromUserId == currentUid }
-                .sumOf { it.amountKopecks }
-
-            paymentTransferTargetById.clear()
-            paymentPendingRequestIdByFeedId.clear()
-            settlements.forEach { st ->
-                if (st.kind == "request" && st.status == "pending" && st.fromUserId == currentUid) {
-                    val feedId = "set_${st.id ?: st.idempotencyKey}"
-                    paymentTransferTargetById[feedId] = st.tripId to st.toUserId
-                    val requestId = st.id
-                    if (!requestId.isNullOrBlank()) {
-                        paymentPendingRequestIdByFeedId[feedId] = requestId
-                    }
-                }
-            }
-
-            paymentsFeedItems.clear()
-            paymentsFeedItems.addAll(
-                ExpenseDbMapper.toPaymentFeedItems(
-                    expenses = expenses,
-                    settlements = settlements,
-                    cardsById = cardsById,
-                    usersById = usersById,
-                    currentUserId = currentUid
-                )
-            )
+            refreshPaymentsData()
         }
     }
 
@@ -433,13 +442,15 @@ fun App() {
                 )
             }
             val splitModeStr = if (mode == SplitMode.EQUAL) "equal" else "custom"
-            val sharedTotal = shares.sumOf { it.shareKopecks }
+            val othersTotal = shares
+                .filter { it.participant.id != currentUid }
+                .sumOf { it.shareKopecks }
             val sourceDto = splitSourceExpenseDto
             coroutineScope.launch {
                 if (sourceDto?.id != null && !sourceDto.id.startsWith("pending-")) {
                     repository.updateExpenseSplits(
                         expenseId = sourceDto.id,
-                        splitAmountKopecks = sharedTotal,
+                        splitAmountKopecks = othersTotal,
                         splitMode = splitModeStr,
                         splits = splitInputs
                     )
@@ -458,7 +469,7 @@ fun App() {
                             splitSourceOperation?.category ?: "Другое"
                         },
                         totalAmountKopecks = splitAmountKopecks,
-                        splitAmountKopecks = sharedTotal,
+                        splitAmountKopecks = othersTotal,
                         splits = splitInputs,
                         cardId = selectedTrip?.paymentCardId,
                         paymentType = if (splitSuccessOrigin == SplitSuccessOrigin.CASH_EXPENSE) "cash" else "card",
@@ -722,7 +733,7 @@ fun App() {
                             tripsRefreshKey++
                             tripDetailRefreshKey++
                         },
-                        onExpenseClick = { expense, splits, usersById, cardsById ->
+                        onExpenseClick = { expense, splits, usersById, cardsById, overrideDelta ->
                             val currentUid = repository.currentUserId()
                             val organizerId = activeTrip.createdBy
                             val participantsById = usersById.mapValues { (_, profile) ->
@@ -737,7 +748,8 @@ fun App() {
                                 splits = splits,
                                 participantsById = participantsById,
                                 cardsById = cardsById,
-                                currentUserId = currentUid
+                                currentUserId = currentUid,
+                                overrideDeltaKopecks = overrideDelta
                             )
                             expenseDetailReturnRoute = AppRoute.TRIP_DETAIL
                             currentRoute = AppRoute.EXPENSE_DETAIL
@@ -822,7 +834,8 @@ fun App() {
                     tripsRefreshKey++
                     selectedHomeTab = 1
                     currentRoute = AppRoute.HOME
-                }
+                },
+                refreshKey = tripDetailRefreshKey
             )
 
             AppRoute.SELECT_COUNTRY -> SelectCountryScreen(
@@ -950,11 +963,18 @@ fun App() {
                                             )
                                         )
                                     }
+                                    val activeTripId = selectedTrip?.id
+                                    if (previousRoute == AppRoute.EDIT_TRIP && !activeTripId.isNullOrBlank()) {
+                                        repository.addMembersToTrip(activeTripId, listOf(profile.id))
+                                        tripDetailRefreshKey++
+                                        tripsRefreshKey++
+                                    }
                                 }
                                 refreshFriendsOnce()
                             }.onFailure {
                                 repository.joinTripByCode(normalized).onSuccess {
                                     tripsRefreshKey++
+                                    tripDetailRefreshKey++
                                 }
                             }
                         }
@@ -983,6 +1003,17 @@ fun App() {
                 totalSpentKopecks = paymentsTotalSpentKopecks,
                 totalTransfersKopecks = paymentsTotalTransfersKopecks,
                 operations = paymentsFeedItems,
+                isRefreshing = isRefreshingPayments,
+                onRefresh = {
+                    coroutineScope.launch {
+                        isRefreshingPayments = true
+                        try {
+                            refreshPaymentsData()
+                        } finally {
+                            isRefreshingPayments = false
+                        }
+                    }
+                },
                 onAnalyticsClick = {},
                 onOperationClick = { operation ->
                     val target = paymentTransferTargetById[operation.id] ?: return@PaymentsScreen
@@ -1154,11 +1185,15 @@ fun App() {
                     onBackClick = { currentRoute = AppRoute.EXPENSE_DETAIL },
                     onSaveChanges = { updatedShares ->
                         val expenseId = selectedExpenseDto?.id
+                        val payerId = selectedExpenseDto?.paidByUserId ?: repository.currentUserId()
+                        val othersTotal = updatedShares
+                            .filter { it.participant.id != payerId }
+                            .sumOf { it.shareKopecks }
                         if (repository.isBackendConfigured && !expenseId.isNullOrBlank()) {
                             coroutineScope.launch {
                                 repository.updateExpenseSplits(
                                     expenseId = expenseId,
-                                    splitAmountKopecks = updatedShares.sumOf { it.shareKopecks },
+                                    splitAmountKopecks = othersTotal,
                                     splitMode = "custom",
                                     splits = updatedShares.map {
                                         SplitInputDto(
@@ -1227,6 +1262,7 @@ fun App() {
                 amountToSplitKopecks = splitAmountKopecks,
                 participants = splitParticipants,
                 operation = splitSourceOperation,
+                initialSelectedIds = splitParticipants.map { it.id }.toSet(),
                 onBackClick = {
                     currentRoute = if (splitSuccessOrigin == SplitSuccessOrigin.CASH_EXPENSE) {
                         AppRoute.CASH_EXPENSE_AMOUNT

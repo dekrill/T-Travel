@@ -21,8 +21,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,11 +72,14 @@ private val SupermarketLime = Color(0xFF8CD211)
  * Экран 10: Вкладка «Платежи» — общие траты, переводы, аналитика финансов и лента операций.
  * Соответствует макету `19:2717` в Figma.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PaymentsScreen(
     totalSpentKopecks: Long,
     totalTransfersKopecks: Long,
     operations: List<PaymentFeedItemUi>,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onAnalyticsClick: () -> Unit = {},
     onOperationClick: (PaymentFeedItemUi) -> Unit = {},
     onTabSelected: (Int) -> Unit = {}
@@ -101,13 +106,18 @@ fun PaymentsScreen(
             .fillMaxSize()
             .background(TSurfaceBg)
     ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.weight(1f)
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+            ) {
             Spacer(modifier = Modifier.height(10.dp))
 
             TSearchField(
@@ -239,6 +249,7 @@ fun PaymentsScreen(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+            }
         }
 
         TTravelBottomTabBar(

@@ -19,11 +19,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +75,7 @@ import ttravel.shared.generated.resources.ic_settings
 
 private val HeaderPurple = Color(0xFF8A3FFC)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripDetailScreen(
     trip: TripDto,
@@ -81,7 +84,7 @@ fun TripDetailScreen(
     onBackClick: () -> Unit,
     onEditTripClick: () -> Unit,
     onTripUpdated: (TripDto) -> Unit = {},
-    onExpenseClick: (ExpenseDto, List<ExpenseSplitDto>, Map<String, UserProfileDto>, Map<String, CardDto>) -> Unit = { _, _, _, _ -> },
+    onExpenseClick: (ExpenseDto, List<ExpenseSplitDto>, Map<String, UserProfileDto>, Map<String, CardDto>, Long?) -> Unit = { _, _, _, _, _ -> },
     onSelectBottomTab: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -99,6 +102,7 @@ fun TripDetailScreen(
     var tripCard by remember { mutableStateOf<CardDto?>(null) }
     var cardsById by remember { mutableStateOf<Map<String, CardDto>>(emptyMap()) }
     var isRequestingDebts by remember { mutableStateOf(false) }
+    var isRefreshing by remember { mutableStateOf(false) }
 
     val currentUserId = repository.currentUserId()
 
@@ -138,9 +142,9 @@ fun TripDetailScreen(
         }
     }
 
-    LaunchedEffect(trip.id, refreshKey) {
+    suspend fun reloadTripDetail(showFullLoading: Boolean) {
         val tripId = trip.id
-        isLoading = true
+        if (showFullLoading) isLoading = true
         if (repository.isBackendConfigured && !tripId.isNullOrBlank()) {
             val loadedMembers = repository.fetchTripMembers(tripId).getOrDefault(emptyList())
             val loadedExpenses = repository.fetchTripExpenses(tripId).getOrDefault(emptyList())
@@ -174,7 +178,11 @@ fun TripDetailScreen(
             cardsById = loadedUserCards.mapNotNull { c -> c.id?.let { it to c } }.toMap()
             tripCard = linkedCard
         }
-        isLoading = false
+        if (showFullLoading) isLoading = false
+    }
+
+    LaunchedEffect(trip.id, refreshKey) {
+        reloadTripDetail(showFullLoading = true)
     }
 
     val durationText = remember(trip.startDate, trip.endDate) {
@@ -233,6 +241,15 @@ fun TripDetailScreen(
         minimalTransfers.sumOf { it.amountKopecks }
     }
 
+    val userDeltasByExpenseId = remember(expenses, splitsByExpenseId, settlements, currentUserId) {
+        ExpenseDbMapper.computeExpenseUserDeltas(
+            expenses = expenses,
+            splitsByExpenseId = splitsByExpenseId,
+            settlements = settlements,
+            currentUserId = currentUserId
+        )
+    }
+
     val groupedExpenses = remember(expenses) {
         expenses.groupBy { formatDayGroupHeader(it.occurredAt) }
     }
@@ -243,11 +260,25 @@ fun TripDetailScreen(
             .background(TWhite)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = {
+                    coroutineScope.launch {
+                        isRefreshing = true
+                        try {
+                            reloadTripDetail(showFullLoading = false)
+                        } finally {
+                            isRefreshing = false
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f)
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                ) {
                 // Верхняя шапка поездки с закруглённым нижним краем и тенью
                 val hasCover = !trip.coverUrl.isNullOrBlank() || localCoverPreviewBytes != null
                 val headerContentColor = if (hasCover) TWhite else TBlack
@@ -552,11 +583,13 @@ fun TripDetailScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 dayExpenses.forEach { expense ->
                                     val splits = splitsByExpenseId[expense.id].orEmpty()
-                                    val userDeltaKopecks = ExpenseDbMapper.computeUserDeltaForExpense(
-                                        expense = expense,
-                                        splits = splits,
-                                        currentUserId = currentUserId
-                                    )
+                                    val expKey = expense.id ?: expense.idempotencyKey
+                                    val userDeltaKopecks = userDeltasByExpenseId[expKey]
+                                        ?: ExpenseDbMapper.computeUserDeltaForExpense(
+                                            expense = expense,
+                                            splits = splits,
+                                            currentUserId = currentUserId
+                                        )
                                     val paymentLabel = when {
                                         expense.paymentType == "cash" -> "Наличные"
                                         expense.cardId != null -> cardsById[expense.cardId]?.title ?: "Карта"
@@ -567,7 +600,7 @@ fun TripDetailScreen(
                                         expense = expense,
                                         userDeltaKopecks = userDeltaKopecks,
                                         paymentLabel = paymentLabel,
-                                        onClick = { onExpenseClick(expense, splits, usersById, cardsById) }
+                                        onClick = { onExpenseClick(expense, splits, usersById, cardsById, userDeltaKopecks) }
                                     )
                                 }
                             }
@@ -576,6 +609,7 @@ fun TripDetailScreen(
                         }
                     }
                 }
+            }
             }
 
             // Нижний таб-бар как на макете
