@@ -288,6 +288,14 @@ class TTravelRepository(
             .decodeList<TripMemberDto>()
     }
 
+    suspend fun fetchMyTripRoles(): Result<Map<String, TripMemberDto>> = runCatching {
+        val uid = currentUserId() ?: return@runCatching emptyMap()
+        client.postgrest.from("trip_members")
+            .select { filter { eq("user_id", uid) } }
+            .decodeList<TripMemberDto>()
+            .associateBy { it.tripId }
+    }
+
     suspend fun fetchCards(): Result<List<CardDto>> = runCatching {
         val uid = checkNotNull(currentUserId()) { "Not signed in" }
         client.postgrest.from("cards")
@@ -560,7 +568,7 @@ class TTravelRepository(
      * В отличие от addFriendByCode, только показывает профиль и не добавляет в друзья.
      */
     suspend fun fetchProfileByInviteCode(inviteCode: String): Result<UserProfileDto?> = runCatching {
-        val code = inviteCode.trim()
+        val code = inviteCode.trim().uppercase()
         if (code.isEmpty()) return@runCatching null
         client.postgrest.from("users")
             .select { filter { eq("invite_code", code) } }

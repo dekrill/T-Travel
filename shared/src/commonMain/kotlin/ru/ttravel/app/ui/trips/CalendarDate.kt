@@ -1,6 +1,7 @@
 package ru.ttravel.app.ui.trips
 
 import ru.ttravel.app.data.model.TripDto
+import ru.ttravel.app.data.model.TripMemberDto
 
 /**
  * Простая кроссплатформенная дата (без JVM-зависимого java.time) для календаря и расчёта длительности.
@@ -145,4 +146,18 @@ fun selectNearestTrip(trips: List<TripDto>, todayEpochDay: Long): TripDto? {
         .filter { (_, _, end) -> end != null && end < todayEpochDay }
         .maxByOrNull { (_, _, end) -> end!! }
     return recentPast?.first ?: trips.firstOrNull()
+}
+
+fun resolveMyTripRoleText(
+    trip: TripDto,
+    membership: TripMemberDto?,
+    currentUserId: String?
+): String {
+    val isOwner = !currentUserId.isNullOrBlank() && trip.createdBy == currentUserId
+    return when {
+        membership?.systemRole == "organizer" || isOwner -> "Моя роль: Организатор"
+        membership != null && membership.travelRole.isNotBlank() && membership.travelRole != "Участник" ->
+            "Моя роль: ${membership.travelRole}"
+        else -> "Моя роль: Участник"
+    }
 }

@@ -194,8 +194,12 @@ fun TripDetailScreen(
         (myMember?.systemRole == "organizer") || (organizerId == currentUserId)
     }
 
-    val organizerName = usersById[organizerId]?.name
-        ?: if (organizerId == currentUserId) "Вы" else "Организатор"
+    val organizerName = when {
+        organizerId == currentUserId -> "Вы"
+        usersById[organizerId] != null -> usersById.getValue(organizerId).name
+        isLoading -> "..."
+        else -> "Организатор"
+    }
 
     val groupNames = remember(members, usersById, organizerId) {
         val others = members

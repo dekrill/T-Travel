@@ -80,6 +80,7 @@ import ru.ttravel.app.ui.media.TripCoverBackground
 import ru.ttravel.app.ui.onboarding.AvatarPreset
 import ru.ttravel.app.ui.trips.TripsScreen
 import ru.ttravel.app.ui.trips.formatDurationDaysRu
+import ru.ttravel.app.ui.trips.resolveMyTripRoleText
 import ru.ttravel.app.ui.trips.selectNearestTrip
 import ru.ttravel.app.util.rememberClipboardWriter
 import ttravel.shared.generated.resources.Res
@@ -125,11 +126,13 @@ fun HomeScreen(
     friends: List<FriendItem>,
     onScanQrClick: () -> Unit,
     repository: TTravelRepository = remember { TTravelRepository() },
+    userInviteCode: String? = null,
     selectedTab: Int = 0,
     onSelectTab: (Int) -> Unit = {},
     tripsRefreshKey: Int = 0,
     onTripClick: (TripDto) -> Unit = {},
     onOrganizeTripClick: () -> Unit = {},
+    onFriendAdded: (UserProfileDto) -> Unit = {},
     selectedCard: CardDto? = null,
     onAddCardClick: () -> Unit = {}
 ) {
@@ -147,21 +150,18 @@ fun HomeScreen(
                 nearestTrip = chosen
                 if (chosen != null) {
                     val uid = repository.currentUserId()
-                    val isOwner = chosen.createdBy == uid
-                    var resolvedRole = if (isOwner) "Моя роль: Организатор" else "Моя роль: Участник"
+                    var myMembership: ru.ttravel.app.data.model.TripMemberDto? = null
                     val chosenId = chosen.id
                     if (!chosenId.isNullOrBlank()) {
                         repository.fetchTripMembers(chosenId).onSuccess { members ->
-                            val myMember = members.firstOrNull { it.userId == uid }
-                            resolvedRole = when {
-                                myMember?.systemRole == "organizer" || isOwner -> "Моя роль: Организатор"
-                                myMember != null && myMember.travelRole.isNotBlank() && myMember.travelRole != "Участник" ->
-                                    "Моя роль: ${myMember.travelRole}"
-                                else -> "Моя роль: Участник"
-                            }
+                            myMembership = members.firstOrNull { it.userId == uid }
                         }
                     }
-                    nearestTripRoleText = resolvedRole
+                    nearestTripRoleText = resolveMyTripRoleText(
+                        trip = chosen,
+                        membership = myMembership,
+                        currentUserId = uid
+                    )
                 }
             }.onFailure {
                 nearestTrip = null
@@ -181,18 +181,25 @@ fun HomeScreen(
     val copyToClipboard = rememberClipboardWriter()
     val scope = rememberCoroutineScope()
 
-    // Ссылка на свой профиль: /profile/<имя>
-    val profileLink = remember(userName) {
-        "https://ttravel.app/profile/${userName.trim().replace(' ', '_')}"
+    // Ссылка на свой профиль: используем invite_code пользователя для корректного поиска
+    val profileLink = remember(userName, userInviteCode) {
+        val slug = userInviteCode?.takeIf { it.isNotBlank() }
+            ?: userName.trim().replace(' ', '_')
+        "https://ttravel.app/profile/$slug"
     }
 
     val scrollState = rememberScrollState()
-    // Сворачиваем шапку при скролле вниз; гистерезис исключает «дребезг»
+    // Сворачиваем шапку при скролле вниз; реагируем только на пересечение порога
     var isCollapsed by remember { mutableStateOf(false) }
+    var prevScrollOffset by remember { mutableStateOf(0) }
     LaunchedEffect(scrollState.value) {
         val offset = scrollState.value
-        if (offset > 80 && !isCollapsed) isCollapsed = true
-        else if (offset < 20 && isCollapsed) isCollapsed = false
+        if (prevScrollOffset <= 80 && offset > 80) {
+            isCollapsed = true
+        } else if (prevScrollOffset >= 20 && offset < 20) {
+            isCollapsed = false
+        }
+        prevScrollOffset = offset
     }
 
     LaunchedEffect(showCopiedBanner) {
@@ -223,12 +230,8 @@ fun HomeScreen(
                     )
                 }
                 else -> {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(scrollState)
-                    ) {
-                        // Верхний блок: белая карточка с тенью и закруглением снизу
+                    Column(modifier = Modifier.weight(1f)) {
+                        // Верхний блок: закреплённая сверху белая карточка с тенью и закруглением снизу
                         val headerShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
                         Box(
                             modifier = Modifier
@@ -356,7 +359,7 @@ fun HomeScreen(
                                     }
                                 }
 
-                                // Серая полоска-подсказка: тап и drag вверх/вниз
+                                // Серая полоска-подсказка: отдельные pointerInput для тапа и свайпа вверх/вниз
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Box(
                                     modifier = Modifier
@@ -366,6 +369,8 @@ fun HomeScreen(
                                             detectTapGestures(
                                                 onTap = { isCollapsed = !isCollapsed }
                                             )
+                                        }
+                                        .pointerInput(Unit) {
                                             detectVerticalDragGestures(
                                                 onVerticalDrag = { change, dragAmount ->
                                                     change.consume()
@@ -387,7 +392,12 @@ fun HomeScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(scrollState)
+                        ) {
+                            Spacer(modifier = Modifier.height(10.dp))
 
                         // Блок ближайшей поездки (Хорошей поездки!)
                         val featuredTrip = nearestTrip
@@ -645,6 +655,7 @@ fun HomeScreen(
                         }
 
                         Spacer(modifier = Modifier.height(24.dp))
+                        }
                     }
                 }
             }
@@ -746,6 +757,7 @@ fun HomeScreen(
                         scope.launch {
                             repository.addFriendByCode(code)
                                 .onSuccess {
+                                    onFriendAdded(target)
                                     bannerText = "Друг добавлен"
                                     showCopiedBanner = true
                                     showProfileDialog = false
@@ -801,7 +813,7 @@ private fun ProfileLinkDialog(
                 TTextField(
                     value = linkInput,
                     onValueChange = onLinkInputChange,
-                    placeholder = "Вставьте ссылку на профиль"
+                    placeholder = "Вставьте ссылку или код профиля"
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))

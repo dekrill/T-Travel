@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import ru.ttravel.app.data.model.TripDto
+import ru.ttravel.app.data.model.TripMemberDto
 
 class CalendarDateTest {
 
@@ -80,5 +81,44 @@ class CalendarDateTest {
         assertEquals(pastTrip, selectNearestTrip(listOf(pastTrip), today))
         assertEquals(nearFutureTrip, selectNearestTrip(listOf(pastTrip, farFutureTrip, nearFutureTrip), today))
         assertEquals(ongoingTrip, selectNearestTrip(listOf(pastTrip, nearFutureTrip, ongoingTrip), today))
+    }
+
+    @Test
+    fun resolvesTripRoleForOrganizerAndParticipant() {
+        val trip = TripDto(
+            id = "t1",
+            title = "test",
+            countryCode = "JP",
+            startDate = "2026-12-01",
+            endDate = "2026-12-10",
+            createdBy = "owner-uid"
+        )
+        assertEquals("Моя роль: Организатор", resolveMyTripRoleText(trip, null, "owner-uid"))
+        assertEquals(
+            "Моя роль: Организатор",
+            resolveMyTripRoleText(
+                trip,
+                TripMemberDto(tripId = "t1", userId = "other-uid", systemRole = "organizer"),
+                "other-uid"
+            )
+        )
+        assertEquals(
+            "Моя роль: Переводчик",
+            resolveMyTripRoleText(
+                trip,
+                TripMemberDto(tripId = "t1", userId = "other-uid", systemRole = "participant", travelRole = "Переводчик"),
+                "other-uid"
+            )
+        )
+        assertEquals(
+            "Моя роль: Участник",
+            resolveMyTripRoleText(
+                trip,
+                TripMemberDto(tripId = "t1", userId = "other-uid", systemRole = "participant", travelRole = "Участник"),
+                "other-uid"
+            )
+        )
+        assertEquals("Моя роль: Участник", resolveMyTripRoleText(trip, null, "other-uid"))
+        assertEquals("Моя роль: Участник", resolveMyTripRoleText(trip, null, null))
     }
 }

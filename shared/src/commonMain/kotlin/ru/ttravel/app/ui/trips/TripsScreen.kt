@@ -120,6 +120,8 @@ fun TripsScreen(
     LaunchedEffect(refreshKey) {
         isLoading = true
         if (repository.isBackendConfigured) {
+            val currentUid = repository.currentUserId()
+            val rolesByTripId = repository.fetchMyTripRoles().getOrDefault(emptyMap())
             repository.fetchTrips().onSuccess { fetched ->
                 tripsList = fetched.map { dto ->
                     val durationDays = formatDurationDaysRu(dto.startDate, dto.endDate)
@@ -133,7 +135,11 @@ fun TripsScreen(
                         id = dto.id ?: dto.title,
                         title = dto.title,
                         sectionHeader = header,
-                        roleText = "Моя роль: Организатор",
+                        roleText = resolveMyTripRoleText(
+                            trip = dto,
+                            membership = dto.id?.let { rolesByTripId[it] },
+                            currentUserId = currentUid
+                        ),
                         durationText = "Время путешествия: $durationDays",
                         originalDto = dto
                     )
