@@ -4,6 +4,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.storage.storage
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -165,6 +166,7 @@ class TTravelRepository(
                 }
             }
             .decodeList<FriendshipDto>()
+        val removedIds = getRemovedFriendIds(uid)
         val friendIds = friendships
             .mapNotNull { row ->
                 when (uid) {
@@ -173,7 +175,7 @@ class TTravelRepository(
                     else -> null
                 }
             }
-            .filter { it != uid }
+            .filter { it != uid && it !in removedIds }
             .distinct()
         if (friendIds.isEmpty()) return@runCatching emptyList()
 
@@ -188,10 +190,53 @@ class TTravelRepository(
             parameters = buildJsonObject { put("p_invite_code", inviteCode) }
         ).decodeAs<String>()
 
+        currentUserId()?.let { uid -> unmarkRemovedFriend(uid, friendId) }
+
         client.postgrest.from("users")
             .select { filter { eq("id", friendId) } }
             .decodeList<UserProfileDto>()
             .firstOrNull()
+    }
+
+    suspend fun removeFriend(friendId: String): Result<Unit> = runCatching {
+        val uid = checkNotNull(currentUserId()) { "Not signed in" }
+        runCatching {
+            client.postgrest.rpc(
+                function = "remove_friend",
+                parameters = buildJsonObject { put("p_friend_id", friendId) }
+            )
+        }.onFailure {
+            // Fallback если RPC ещё не применён: удаляем свою строку и скрываем обратную локально.
+            client.postgrest.from("friendships").delete {
+                filter {
+                    eq("user_id", uid)
+                    eq("friend_id", friendId)
+                }
+            }
+            markRemovedFriend(uid, friendId)
+        }
+    }
+
+    private fun removedFriendsKey(userId: String): String = "$REMOVED_FRIENDS_PREFIX$userId"
+
+    private fun getRemovedFriendIds(userId: String): Set<String> {
+        val raw = LocalKeyValueStore.getString(removedFriendsKey(userId)).orEmpty()
+        if (raw.isBlank()) return emptySet()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    private fun markRemovedFriend(userId: String, friendId: String) {
+        val updated = getRemovedFriendIds(userId) + friendId
+        LocalKeyValueStore.putString(removedFriendsKey(userId), updated.joinToString(","))
+    }
+
+    private fun unmarkRemovedFriend(userId: String, friendId: String) {
+        val updated = getRemovedFriendIds(userId) - friendId
+        if (updated.isEmpty()) {
+            LocalKeyValueStore.remove(removedFriendsKey(userId))
+        } else {
+            LocalKeyValueStore.putString(removedFriendsKey(userId), updated.joinToString(","))
+        }
     }
 
     suspend fun fetchTrips(): Result<List<TripDto>> = runCatching {
@@ -318,6 +363,7 @@ class TTravelRepository(
             .select { filter { eq("id", cardId) } }
             .decodeList<CardDto>()
             .firstOrNull()
+            ?.let(::resolveCardStyleOverride)
     }
 
     suspend fun addMembersToTrip(tripId: String, userIds: List<String>): Result<Unit> = runCatching {
@@ -381,6 +427,14 @@ class TTravelRepository(
             .decodeList<TripMemberDto>()
     }
 
+    suspend fun fetchTripMembersForTrips(tripIds: List<String>): Result<List<TripMemberDto>> = runCatching {
+        val unique = tripIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return@runCatching emptyList()
+        client.postgrest.from("trip_members")
+            .select { filter { isIn("trip_id", unique) } }
+            .decodeList<TripMemberDto>()
+    }
+
     suspend fun fetchMyTripRoles(): Result<Map<String, TripMemberDto>> = runCatching {
         val uid = currentUserId() ?: return@runCatching emptyMap()
         client.postgrest.from("trip_members")
@@ -394,6 +448,74 @@ class TTravelRepository(
         client.postgrest.from("cards")
             .select { filter { eq("user_id", uid) } }
             .decodeList<CardDto>()
+            .map(::resolveCardStyleOverride)
+    }
+
+    suspend fun createCard(
+        title: String,
+        last4: String,
+        cardStyle: String,
+        balanceKopecks: Long
+    ): Result<CardDto> = runCatching {
+        val uid = checkNotNull(currentUserId()) { "Not signed in" }
+        val safeBalance = balanceKopecks.coerceAtLeast(0L)
+        val primaryDto = CardDto(
+            userId = uid,
+            title = title,
+            last4 = last4,
+            cardStyle = cardStyle,
+            balanceKopecks = safeBalance
+        )
+        val saved = runCatching {
+            client.postgrest.from("cards")
+                .insert(primaryDto) { select() }
+                .decodeSingle<CardDto>()
+        }.getOrElse { err ->
+            // Если на сервере ещё не применена миграция с travel_metal/gold/leather,
+            // сохраняем карту как "t_travel", а точный дизайн запоминаем локально по card.id.
+            if (cardStyle.startsWith("travel_")) {
+                client.postgrest.from("cards")
+                    .insert(primaryDto.copy(cardStyle = "t_travel")) { select() }
+                    .decodeSingle<CardDto>()
+            } else {
+                throw err
+            }
+        }
+        val cardId = saved.id
+        if (!cardId.isNullOrBlank() && saved.cardStyle != cardStyle) {
+            LocalKeyValueStore.putString("$CARD_STYLE_OVERRIDE_PREFIX$cardId", cardStyle)
+        }
+        saved.copy(cardStyle = cardStyle)
+    }
+
+    suspend fun updateCardBalance(cardId: String, balanceKopecks: Long): Result<CardDto?> = runCatching {
+        val uid = checkNotNull(currentUserId()) { "Not signed in" }
+        val safeBalance = balanceKopecks.coerceAtLeast(0L)
+        client.postgrest.from("cards")
+            .update(
+                {
+                    set("balance_kopecks", safeBalance)
+                }
+            ) {
+                filter {
+                    eq("id", cardId)
+                    eq("user_id", uid)
+                }
+                select()
+            }
+            .decodeList<CardDto>()
+            .firstOrNull()
+            ?.let(::resolveCardStyleOverride)
+    }
+
+    private fun resolveCardStyleOverride(card: CardDto): CardDto {
+        val id = card.id ?: return card
+        val overrideStyle = LocalKeyValueStore.getString("$CARD_STYLE_OVERRIDE_PREFIX$id")
+        return if (!overrideStyle.isNullOrBlank() && card.cardStyle == "t_travel") {
+            card.copy(cardStyle = overrideStyle)
+        } else {
+            card
+        }
     }
 
     suspend fun fetchTripExpenses(tripId: String): Result<List<ExpenseDto>> = runCatching {
@@ -629,12 +751,70 @@ class TTravelRepository(
     suspend fun fetchSettlementsForTrips(tripIds: List<String>): Result<List<SettlementDto>> = runCatching {
         val unique = tripIds.distinct().filter { it.isNotBlank() }
         if (unique.isEmpty()) return@runCatching emptyList()
-        client.postgrest.from("settlements")
+        val remote = client.postgrest.from("settlements")
             .select {
                 filter { isIn("trip_id", unique) }
                 order("created_at", Order.DESCENDING)
             }
             .decodeList<SettlementDto>()
+        mergeWithPendingSettlements(remote, tripIds = unique.toSet())
+    }
+
+    suspend fun fetchSettlementsForPayments(tripIds: List<String>): Result<List<SettlementDto>> = runCatching {
+        val uid = currentUserId()
+        val unique = tripIds.distinct().filter { it.isNotBlank() }
+        val byTrip = if (unique.isNotEmpty()) {
+            runCatching {
+                client.postgrest.from("settlements")
+                    .select {
+                        filter { isIn("trip_id", unique) }
+                        order("created_at", Order.DESCENDING)
+                    }
+                    .decodeList<SettlementDto>()
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val byUser = if (!uid.isNullOrBlank()) {
+            runCatching {
+                client.postgrest.from("settlements")
+                    .select {
+                        filter {
+                            or {
+                                eq("from_user_id", uid)
+                                eq("to_user_id", uid)
+                            }
+                        }
+                        order("created_at", Order.DESCENDING)
+                    }
+                    .decodeList<SettlementDto>()
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val localDirect = if (!uid.isNullOrBlank()) loadDirectTransfers(uid) else emptyList()
+        val combinedRemote = (byTrip + byUser).distinctBy { it.id ?: it.idempotencyKey }
+        val existingKeys = combinedRemote.map { it.idempotencyKey }.toSet()
+        val pendingAll = mergeWithPendingSettlements(combinedRemote, tripIds = null)
+        val extraDirect = localDirect.filter { it.idempotencyKey !in existingKeys }
+        (extraDirect + pendingAll).distinctBy { it.idempotencyKey }
+    }
+
+    private fun mergeWithPendingSettlements(
+        remote: List<SettlementDto>,
+        tripIds: Set<String>?
+    ): List<SettlementDto> {
+        val existingKeys = remote.map { it.idempotencyKey }.toSet()
+        val pending = offlineStore.getPendingOperations()
+            .asSequence()
+            .filter { it.type == OperationType.CREATE_SETTLEMENT }
+            .mapNotNull { it.settlementPayload }
+            .filter { payload ->
+                payload.idempotencyKey !in existingKeys &&
+                    (tripIds == null || (payload.tripId != null && payload.tripId in tripIds))
+            }
+            .toList()
+        return pending + remote
     }
 
     suspend fun uploadReceipt(tripId: String, expenseId: String, imageBytes: ByteArray): Result<String> = runCatching {
@@ -653,16 +833,17 @@ class TTravelRepository(
     }
 
     suspend fun fetchSettlements(tripId: String): Result<List<SettlementDto>> = runCatching {
-        client.postgrest.from("settlements")
+        val remote = client.postgrest.from("settlements")
             .select {
                 filter { eq("trip_id", tripId) }
                 order("created_at", Order.DESCENDING)
             }
             .decodeList<SettlementDto>()
+        mergeWithPendingSettlements(remote, tripIds = setOf(tripId))
     }
 
     suspend fun createSettlementOfflineFirst(
-        tripId: String,
+        tripId: String?,
         fromUserId: String,
         toUserId: String,
         amountKopecks: Long,
@@ -680,6 +861,20 @@ class TTravelRepository(
             status = if (kind == "transfer") "completed" else "pending",
             idempotencyKey = idempotencyKey
         )
+
+        if (tripId == null && kind == "transfer") {
+            saveDirectTransfer(fromUserId, settlement)
+            return runCatching {
+                val saved = client.postgrest.from("settlements")
+                    .upsert(settlement) {
+                        onConflict = "idempotency_key"
+                        select()
+                    }
+                    .decodeList<SettlementDto>()
+                    .firstOrNull()
+                saved ?: settlement
+            }
+        }
 
         offlineStore.enqueueOperation(
             PendingOperation(
@@ -700,6 +895,22 @@ class TTravelRepository(
             offlineStore.removeOperation(idempotencyKey)
             saved
         }
+    }
+
+    private fun directTransfersKey(userId: String): String = "$DIRECT_TRANSFERS_PREFIX$userId"
+
+    private fun loadDirectTransfers(userId: String): List<SettlementDto> {
+        val raw = LocalKeyValueStore.getString(directTransfersKey(userId)).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            json.decodeFromString<List<SettlementDto>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveDirectTransfer(userId: String, settlement: SettlementDto) {
+        val current = loadDirectTransfers(userId)
+        val updated = listOf(settlement) + current.filterNot { it.idempotencyKey == settlement.idempotencyKey }
+        LocalKeyValueStore.putString(directTransfersKey(userId), json.encodeToString(updated))
     }
 
     /**
@@ -814,5 +1025,8 @@ class TTravelRepository(
 
     private companion object {
         const val REGISTERED_USER_NAME_KEY = "registered_user_name"
+        const val CARD_STYLE_OVERRIDE_PREFIX = "card_style_override_"
+        const val REMOVED_FRIENDS_PREFIX = "removed_friends_"
+        const val DIRECT_TRANSFERS_PREFIX = "direct_transfers_"
     }
 }

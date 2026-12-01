@@ -78,8 +78,18 @@ fun SelectTravelCardScreen(
     var selectedCardId by remember(initialSelectedCardId, cards) {
         mutableStateOf(initialSelectedCardId)
     }
-    val bankCards = remember(cards) { cards.filter { !it.cardStyle.startsWith("travel_") } }
-    val travelCards = remember(cards) { cards.filter { it.cardStyle.startsWith("travel_") } }
+    val bankCards = remember(cards) {
+        cards.filter {
+            val s = it.cardStyle.lowercase()
+            !s.startsWith("travel") && s != "t_travel"
+        }
+    }
+    val travelCards = remember(cards) {
+        cards.filter {
+            val s = it.cardStyle.lowercase()
+            s.startsWith("travel") || s == "t_travel"
+        }
+    }
     val selectedBankCard = bankCards.firstOrNull { (it.id ?: it.last4) == selectedCardId }
     val selectedTravelCard = travelCards.firstOrNull { (it.id ?: it.last4) == selectedCardId }
 
@@ -376,7 +386,7 @@ fun CardMiniArtwork(
         "debit", "red" -> Res.drawable.card_debit
         "travel_metal" -> Res.drawable.travel_card_silver
         "travel_gold" -> Res.drawable.travel_card_gold
-        "travel_leather" -> Res.drawable.travel_card_leather
+        "travel_leather", "t_travel" -> Res.drawable.travel_card_leather
         else -> Res.drawable.card_money
     }
     val needsBorder = style == "money" || style == "white"
@@ -399,7 +409,7 @@ fun CardMiniArtwork(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
-        if (style.startsWith("travel_") && last4.isNotEmpty()) {
+        if ((style.startsWith("travel") || style == "t_travel") && last4.isNotEmpty()) {
             Text(
                 text = last4,
                 fontSize = 8.sp,

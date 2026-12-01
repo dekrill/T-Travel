@@ -304,12 +304,7 @@ fun EditTripScreen(
                     .clickable { onBackClick() },
                 contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    text = "←",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF8A3FFC)
-                )
+                ru.ttravel.app.ui.components.TBackArrowIcon()
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -605,10 +600,6 @@ fun EditTripScreen(
                 onPickCoverClick = openCoverPicker,
                 enabled = !isUploadingCover
             )
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            TripCardPlaceholderSection(enabled = isOrganizer)
         }
 
         Column(

@@ -16,7 +16,8 @@ data class PaymentCardUi(
     val title: String,
     val last4: String,
     val balanceKopecks: Long,
-    val isTravelCard: Boolean = false
+    val isTravelCard: Boolean = false,
+    val cardStyle: String = if (isTravelCard) "travel_leather" else "black"
 )
 
 @Immutable

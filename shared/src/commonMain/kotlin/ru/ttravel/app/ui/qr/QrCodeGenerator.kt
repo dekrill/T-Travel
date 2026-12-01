@@ -34,6 +34,7 @@ import ru.ttravel.app.theme.TBlack
 import ru.ttravel.app.theme.TPurple
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TWhite
+import ru.ttravel.app.ui.components.KeyboardAwareBackHandler
 import ru.ttravel.app.ui.components.TPrimaryButton
 import kotlin.math.abs
 
@@ -461,6 +462,11 @@ fun QrCodeModalOverlay(
     onScanQrClick: () -> Unit
 ) {
     val normalizedCode = code?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+
+    KeyboardAwareBackHandler(
+        canNavigateBack = true,
+        onNavigateBack = onDismiss
+    )
 
     Box(
         modifier = Modifier

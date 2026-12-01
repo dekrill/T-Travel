@@ -134,7 +134,7 @@ data class CreateExpenseWithSplitsRpc(
 @Serializable
 data class SettlementDto(
     val id: String? = null,
-    @SerialName("trip_id") val tripId: String,
+    @SerialName("trip_id") val tripId: String? = null,
     @SerialName("from_user_id") val fromUserId: String,
     @SerialName("to_user_id") val toUserId: String,
     @SerialName("from_card_id") val fromCardId: String? = null,

@@ -86,12 +86,14 @@ import ttravel.shared.generated.resources.Res
 import ttravel.shared.generated.resources.ic_edit_pencil
 import ttravel.shared.generated.resources.ic_link
 import ttravel.shared.generated.resources.ic_qr_scan
+import ttravel.shared.generated.resources.ic_ruble_badge
 
 data class FriendItem(
     val name: String,
     val subtitle: String,
     val hat: CountryHat = CountryHat.NONE,
-    val id: String? = null
+    val id: String? = null,
+    val avatarPreset: String = "male"
 )
 
 data class PendingTransferPrompt(
@@ -140,8 +142,10 @@ fun HomeScreen(
     onSplitBillClick: (TripDto) -> Unit = onTripClick,
     onTransferRequestClick: (PendingTransferPrompt) -> Unit = {},
     onOrganizeTripClick: () -> Unit = {},
+    onFriendClick: (FriendItem) -> Unit = {},
     onFriendAdded: (UserProfileDto) -> Unit = {},
     onRefreshFriends: () -> Unit = {},
+    onRefreshCards: suspend () -> Unit = {},
     selectedCard: CardDto? = null,
     onAddCardClick: () -> Unit = {}
 ) {
@@ -484,6 +488,7 @@ fun HomeScreen(
                                     isRefreshingHome = true
                                     try {
                                         onRefreshFriends()
+                                        onRefreshCards()
                                         reloadHomeData()
                                     } finally {
                                         isRefreshingHome = false
@@ -521,7 +526,8 @@ fun HomeScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp),
                             shape = RoundedCornerShape(22.dp),
-                            color = TWhite
+                            color = TWhite,
+                            shadowElevation = 6.dp
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {
                                 Text(
@@ -547,7 +553,11 @@ fun HomeScreen(
                                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         filteredFriends.forEach { friend ->
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { onFriendClick(friend) }
+                                                    .padding(vertical = 4.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 TAvatar(
@@ -625,7 +635,8 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.height(10.dp))
                                 }
                             } else {
-                                val isTravelCard = selectedCard.cardStyle.startsWith("travel_")
+                                val style = selectedCard.cardStyle.lowercase()
+                                val isTravelCard = style.startsWith("travel") || style == "t_travel"
                                 Column(modifier = Modifier.padding(18.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -660,36 +671,14 @@ fun HomeScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.Top
                                     ) {
-                                        // Синий круг с голубо-белым градиентным кругом и буквой ₽
-                                        Box(
+                                        Image(
+                                            painter = painterResource(Res.drawable.ic_ruble_badge),
+                                            contentDescription = "Баланс карты",
+                                            contentScale = ContentScale.Fit,
                                             modifier = Modifier
                                                 .size(44.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(0xFF4B83F2)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        Brush.verticalGradient(
-                                                            colors = listOf(
-                                                                Color(0xFFFFFFFF),
-                                                                Color(0xFFDCE9FF)
-                                                            )
-                                                        )
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = "₽",
-                                                    fontSize = 17.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFF4B83F2)
-                                                )
-                                            }
-                                        }
+                                        )
 
                                         Spacer(modifier = Modifier.width(12.dp))
 
@@ -804,13 +793,13 @@ private fun HomeNearestTripCard(
     val durationText = formatDurationDaysRu(trip.startDate, trip.endDate)
 
     Surface(
+        onClick = onOpenTrip,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(onClick = onOpenTrip),
+            .padding(horizontal = 16.dp),
         shape = RoundedCornerShape(26.dp),
-        color = Color(0xFFF2F3F5)
+        color = TWhite,
+        shadowElevation = 6.dp
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             if (hasCover) {

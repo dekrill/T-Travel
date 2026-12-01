@@ -313,12 +313,7 @@ fun TripDetailScreen(
                                     .clickable { onBackClick() },
                                 contentAlignment = Alignment.CenterStart
                             ) {
-                                Text(
-                                    text = "←",
-                                    fontSize = 28.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = headerArrowColor
-                                )
+                                ru.ttravel.app.ui.components.TBackArrowIcon(color = headerArrowColor)
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))

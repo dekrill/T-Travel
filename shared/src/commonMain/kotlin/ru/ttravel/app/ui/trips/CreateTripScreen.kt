@@ -159,12 +159,7 @@ fun CreateTripScreen(
                     .clickable { onBackClick() },
                 contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    text = "←",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF8A3FFC)
-                )
+                ru.ttravel.app.ui.components.TBackArrowIcon()
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -417,10 +412,6 @@ fun CreateTripScreen(
                 },
                 onScanQrClick = onScanQrClick
             )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            TripCardPlaceholderSection()
 
             Spacer(modifier = Modifier.height(24.dp))
         }
