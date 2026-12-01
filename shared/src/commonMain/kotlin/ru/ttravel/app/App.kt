@@ -67,6 +67,7 @@ import ru.ttravel.app.ui.trips.EditTripScreen
 import ru.ttravel.app.ui.trips.SelectCountryScreen
 import ru.ttravel.app.ui.trips.SelectDatesScreen
 import ru.ttravel.app.ui.trips.TripDetailScreen
+import ru.ttravel.app.ui.trips.hatFromCode
 
 private enum class AppRoute {
     ONBOARDING_NAME,
@@ -408,7 +409,7 @@ fun App() {
                 FriendItem(
                     name = profile.name,
                     subtitle = prev?.subtitle ?: "В друзьях",
-                    hat = prev?.hat ?: CountryHat.VIETNAM,
+                    hat = prev?.hat ?: hatFromCode(profile.activeHatCode),
                     id = profile.id,
                     avatarPreset = profile.avatarPreset
                 )
@@ -749,7 +750,7 @@ fun App() {
                             FriendItem(
                                 name = profile.name,
                                 subtitle = "В друзьях",
-                                hat = CountryHat.VIETNAM,
+                                hat = hatFromCode(profile.activeHatCode),
                                 id = profile.id,
                                 avatarPreset = profile.avatarPreset
                             )
@@ -1157,7 +1158,7 @@ fun App() {
                                             FriendItem(
                                                 name = profile.name,
                                                 subtitle = "Добавлен в друзья по QR",
-                                                hat = CountryHat.VIETNAM,
+                                                hat = hatFromCode(profile.activeHatCode),
                                                 id = profile.id,
                                                 avatarPreset = profile.avatarPreset
                                             )

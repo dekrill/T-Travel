@@ -148,13 +148,13 @@ fun CreateTripScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 120.dp)
+                .padding(bottom = 104.dp)
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(width = 36.dp, height = 28.dp)
                     .clip(CircleShape)
                     .clickable { onBackClick() },
                 contentAlignment = Alignment.CenterStart
@@ -172,23 +172,23 @@ fun CreateTripScreen(
                 lineHeight = 36.sp
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 text = "Создайте группу для совместной поездки и забудьте о спорах и подсчётах – все общие траты под контролем.",
-                fontSize = 15.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Normal,
-                color = TSecondaryText,
+                color = TBlack,
                 lineHeight = 20.sp
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             StepHeader(
                 stepNumber = "1. Назовите поездку",
                 description = "Чтобы легко находить её среди других путешествий"
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             FormInputContainer(
                 isError = validationAttempted && !isTitleValid,
                 onClick = {
@@ -196,50 +196,61 @@ fun CreateTripScreen(
                     keyboardController?.show()
                 }
             ) {
-                BasicTextField(
-                    value = title,
-                    onValueChange = onTitleChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(titleFocusRequester),
-                    textStyle = TextStyle(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TBlack
-                    ),
-                    cursorBrush = SolidColor(TBlack),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(
-                        onNext = {
-                            budgetFocusRequester.requestFocus()
-                            keyboardController?.show()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicTextField(
+                        value = title,
+                        onValueChange = { next -> onTitleChange(next.take(MAX_TRIP_TITLE_LENGTH)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(titleFocusRequester),
+                        textStyle = TextStyle(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TBlack
+                        ),
+                        cursorBrush = SolidColor(TBlack),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = {
+                                budgetFocusRequester.requestFocus()
+                                keyboardController?.show()
+                            }
+                        ),
+                        decorationBox = { innerTextField ->
+                            if (title.isEmpty()) {
+                                Text(
+                                    text = "Введите название",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = TSecondaryText
+                                )
+                            }
+                            innerTextField()
                         }
-                    ),
-                    decorationBox = { innerTextField ->
-                        if (title.isEmpty()) {
-                            Text(
-                                text = "Введите название",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = Color(0xFF9E9E9E)
-                            )
-                        }
-                        innerTextField()
-                    }
-                )
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${title.length}/$MAX_TRIP_TITLE_LENGTH",
+                        fontSize = 12.sp,
+                        color = TSecondaryText
+                    )
+                }
             }
             if (validationAttempted && !isTitleValid) {
                 FieldErrorText("Введите название поездки")
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             StepHeader(
                 stepNumber = "2. Выберите страну",
                 description = "Подскажем актуальный курс и настроим нужную валюту"
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             FormPickerContainer(
                 isError = validationAttempted && !isCountryValid,
                 onClick = {
@@ -263,16 +274,16 @@ fun CreateTripScreen(
                         }
                         Text(
                             text = selectedCountry?.name ?: "Выберите страну",
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontWeight = if (selectedCountry != null) FontWeight.Medium else FontWeight.Normal,
-                            color = if (selectedCountry != null) TBlack else Color(0xFF9E9E9E)
+                            color = if (selectedCountry != null) TBlack else TSecondaryText
                         )
                     }
                     Text(
                         text = "›",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Light,
-                        color = Color(0xFF8E8E93)
+                        color = TSecondaryText
                     )
                 }
             }
@@ -280,13 +291,13 @@ fun CreateTripScreen(
                 FieldErrorText("Выберите страну из списка")
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             StepHeader(
                 stepNumber = "3. Укажите даты",
                 description = "Автоматически соберём историю общих трат за время поездки"
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             FormPickerContainer(
                 isError = validationAttempted && !isDatesValid,
                 onClick = {
@@ -302,15 +313,15 @@ fun CreateTripScreen(
                 ) {
                     Text(
                         text = if (selectedPeriodDisplay.isNotEmpty()) selectedPeriodDisplay else "Указать период",
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                         fontWeight = if (selectedPeriodDisplay.isNotEmpty()) FontWeight.Medium else FontWeight.Normal,
-                        color = if (selectedPeriodDisplay.isNotEmpty()) TBlack else Color(0xFF9E9E9E)
+                        color = if (selectedPeriodDisplay.isNotEmpty()) TBlack else TSecondaryText
                     )
                     Text(
                         text = "›",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Light,
-                        color = Color(0xFF8E8E93)
+                        color = TSecondaryText
                     )
                 }
             }
@@ -318,13 +329,13 @@ fun CreateTripScreen(
                 FieldErrorText("Укажите даты начала и окончания поездки")
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             StepHeader(
                 stepNumber = "4. Задайте бюджет",
                 description = "Поможем следить за расходами, чтобы отпуск прошёл без сюрпризов"
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             FormInputContainer(
                 isError = validationAttempted && !isBudgetValid,
                 onClick = {
@@ -346,7 +357,7 @@ fun CreateTripScreen(
                             .weight(1f)
                             .focusRequester(budgetFocusRequester),
                         textStyle = TextStyle(
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Medium,
                             color = TBlack
                         ),
@@ -365,10 +376,10 @@ fun CreateTripScreen(
                         decorationBox = { innerTextField ->
                             if (budgetText.isEmpty()) {
                                 Text(
-                                    text = "Бюджет поездки (₽)",
-                                    fontSize = 16.sp,
+                                    text = "Бюджет поездки",
+                                    fontSize = 17.sp,
                                     fontWeight = FontWeight.Normal,
-                                    color = Color(0xFF9E9E9E)
+                                    color = TSecondaryText
                                 )
                             }
                             innerTextField()
@@ -377,7 +388,7 @@ fun CreateTripScreen(
                     if (budgetText.isNotEmpty()) {
                         Text(
                             text = " ₽",
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TBlack
                         )
@@ -388,7 +399,7 @@ fun CreateTripScreen(
                 FieldErrorText("Укажите бюджет больше 0 ₽")
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             TripFriendsSection(
                 friends = availableFriends,
@@ -413,7 +424,7 @@ fun CreateTripScreen(
                 onScanQrClick = onScanQrClick
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
         }
 
         Column(
@@ -421,7 +432,8 @@ fun CreateTripScreen(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(Color.White.copy(alpha = 0.96f))
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 20.dp)
+                .padding(top = 12.dp, bottom = 16.dp)
         ) {
             if (!isFormValid) {
                 Text(
@@ -477,7 +489,7 @@ fun CreateTripScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(60.dp),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = TYellow,
                     contentColor = TBlack,
@@ -496,7 +508,7 @@ fun CreateTripScreen(
                     Text(
                         text = "Создать",
                         fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
@@ -539,17 +551,17 @@ private fun StepHeader(
     Column(modifier = modifier) {
         Text(
             text = stepNumber,
-            fontSize = 18.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.Bold,
             color = TBlack
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = description,
-            fontSize = 14.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.Normal,
             color = TSecondaryText,
-            lineHeight = 18.sp
+            lineHeight = 21.sp
         )
     }
 }
@@ -564,20 +576,20 @@ private fun FormInputContainer(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .height(60.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(TLightGray)
             .border(
                 width = 1.5.dp,
                 color = if (isError) TRed else Color.Transparent,
-                shape = RoundedCornerShape(18.dp)
+                shape = RoundedCornerShape(16.dp)
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 19.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         content()
@@ -594,20 +606,20 @@ private fun FormPickerContainer(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .height(60.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(TLightGray)
             .border(
                 width = 1.5.dp,
                 color = if (isError) TRed else Color.Transparent,
-                shape = RoundedCornerShape(18.dp)
+                shape = RoundedCornerShape(16.dp)
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 19.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         content()

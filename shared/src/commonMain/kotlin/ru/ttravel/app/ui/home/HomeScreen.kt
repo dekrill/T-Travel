@@ -564,6 +564,7 @@ fun HomeScreen(
                                                     name = friend.name,
                                                     role = TripRole.MEMBER,
                                                     hat = friend.hat,
+                                                    avatarPreset = friend.avatarPreset,
                                                     size = 44.dp
                                                 )
                                                 Spacer(modifier = Modifier.width(12.dp))
@@ -788,15 +789,15 @@ private fun HomeNearestTripCard(
 ) {
     val hasCover = !trip.coverUrl.isNullOrBlank()
     val titleColor = if (hasCover) Color.White else Color(0xFF303030)
-    val metaColor = if (hasCover) Color.White.copy(alpha = 0.92f) else Color(0xFF6B7280)
-    val chevronColor = if (hasCover) Color.White else Color(0xFF9CA3AF)
+    val metaColor = if (hasCover) Color.White else Color(0xFF929498)
+    val chevronColor = if (hasCover) Color.White else Color(0xFF929498)
     val durationText = formatDurationDaysRu(trip.startDate, trip.endDate)
 
     Surface(
         onClick = onOpenTrip,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
         shape = RoundedCornerShape(26.dp),
         color = TWhite,
         shadowElevation = 6.dp
@@ -812,47 +813,51 @@ private fun HomeNearestTripCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .padding(horizontal = 25.dp, vertical = 20.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
                     Text(
                         text = trip.title,
                         fontSize = 30.sp,
-                        lineHeight = 35.sp,
+                        lineHeight = 36.sp,
                         fontWeight = FontWeight.Bold,
                         color = titleColor,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
 
-                    Text(
-                        text = "›",
-                        fontSize = 28.sp,
+                    ru.ttravel.app.ui.trips.TMiniTripChevron(
                         color = chevronColor,
-                        fontWeight = FontWeight.Light
+                        modifier = Modifier.padding(top = 10.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(17.dp))
 
                 Text(
                     text = roleText,
                     fontSize = 15.sp,
-                    color = metaColor
+                    lineHeight = 19.sp,
+                    color = metaColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
                 Text(
                     text = "Время путешествия: $durationText",
                     fontSize = 15.sp,
-                    color = metaColor
+                    lineHeight = 19.sp,
+                    color = metaColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))

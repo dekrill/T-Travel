@@ -351,7 +351,7 @@ fun EditTripScreen(
                 ) {
                     BasicTextField(
                         value = title,
-                        onValueChange = onTitleChange,
+                        onValueChange = { next -> onTitleChange(next.take(MAX_TRIP_TITLE_LENGTH)) },
                         enabled = isOrganizer,
                         readOnly = !isOrganizer,
                         modifier = Modifier
@@ -382,6 +382,15 @@ fun EditTripScreen(
                             innerTextField()
                         }
                     )
+
+                    if (isOrganizer) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${title.length}/$MAX_TRIP_TITLE_LENGTH",
+                            fontSize = 12.sp,
+                            color = TSecondaryText
+                        )
+                    }
 
                     if (isOrganizer && title.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(8.dp))

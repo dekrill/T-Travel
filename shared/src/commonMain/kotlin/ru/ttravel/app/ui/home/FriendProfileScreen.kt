@@ -73,6 +73,7 @@ import ru.ttravel.app.ui.components.TBackArrowIcon
 import ru.ttravel.app.ui.expenses.TTravelBottomTabBar
 import ru.ttravel.app.ui.media.TripCoverBackground
 import ru.ttravel.app.ui.onboarding.AvatarPreset
+import ru.ttravel.app.ui.trips.TMiniTripCard
 import ru.ttravel.app.ui.trips.formatDurationDaysRu
 import ttravel.shared.generated.resources.Res
 import ttravel.shared.generated.resources.avatar_female
@@ -555,80 +556,13 @@ private fun SharedTripCard(
     item: SharedFriendTripUi,
     onClick: () -> Unit
 ) {
-    val coverUrl = item.trip.coverUrl
-    val hasCover = !coverUrl.isNullOrBlank()
-    val titleColor = if (hasCover) Color.White else FigmaTitleColor
-    val metaColor = if (hasCover) Color.White.copy(alpha = 0.9f) else Color(0xFF6B7280)
-    val chevronColor = if (hasCover) Color.White else Color(0xFF9CA3AF)
-
-    Surface(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(134.dp),
-        shape = RoundedCornerShape(26.dp),
-        color = Color(0xFFF2F3F5),
-        shadowElevation = 6.dp
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (hasCover) {
-                TripCoverBackground(
-                    coverUrl = coverUrl,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 22.dp, vertical = 18.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(end = 22.dp)
-                ) {
-                    Text(
-                        text = item.trip.title,
-                        fontSize = 28.sp,
-                        lineHeight = 33.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = titleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = item.friendRoleText,
-                        fontSize = 15.sp,
-                        color = metaColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = item.durationText,
-                        fontSize = 15.sp,
-                        color = metaColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Text(
-                    text = "›",
-                    fontSize = 28.sp,
-                    color = chevronColor,
-                    fontWeight = FontWeight.Light,
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                )
-            }
-        }
-    }
+    TMiniTripCard(
+        title = item.trip.title,
+        roleText = item.friendRoleText,
+        durationText = item.durationText,
+        coverUrl = item.trip.coverUrl,
+        onClick = onClick
+    )
 }
 
 private fun formatSharedTripsCountRu(count: Int): String {

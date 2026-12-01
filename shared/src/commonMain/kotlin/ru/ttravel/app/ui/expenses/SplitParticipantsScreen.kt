@@ -128,6 +128,7 @@ fun SplitParticipantsScreen(
                                 name = participant.name,
                                 role = participant.role,
                                 hat = participant.hat,
+                                avatarPreset = participant.avatarPreset,
                                 isSelected = isSelected,
                                 size = 44.dp
                             )

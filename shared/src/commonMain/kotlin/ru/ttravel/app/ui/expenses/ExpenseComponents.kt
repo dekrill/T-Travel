@@ -377,30 +377,42 @@ fun MerchantLogoBadge(
                     .border(1.dp, TBorderGray, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(size * 0.56f)) {
-                    val w = this.size.width
-                    val h = this.size.height
-                    val barW = w * 0.16f
-                    drawLine(
-                        color = TBlack,
-                        start = Offset(w * 0.18f, h * 0.72f),
-                        end = Offset(w * 0.34f, h * 0.48f),
-                        strokeWidth = barW,
-                        cap = StrokeCap.Butt
-                    )
-                    drawLine(
-                        color = TBlack,
-                        start = Offset(w * 0.44f, h * 0.72f),
-                        end = Offset(w * 0.62f, h * 0.32f),
-                        strokeWidth = barW,
-                        cap = StrokeCap.Butt
-                    )
-                    drawLine(
-                        color = TBlack,
-                        start = Offset(w * 0.70f, h * 0.72f),
-                        end = Offset(w * 0.90f, h * 0.16f),
-                        strokeWidth = barW,
-                        cap = StrokeCap.Butt
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Canvas(modifier = Modifier.size(width = size * 0.56f, height = size * 0.34f)) {
+                        val w = this.size.width
+                        val h = this.size.height
+                        val barW = w * 0.16f
+                        drawLine(
+                            color = TBlack,
+                            start = Offset(w * 0.22f, h * 0.92f),
+                            end = Offset(w * 0.35f, h * 0.56f),
+                            strokeWidth = barW,
+                            cap = StrokeCap.Butt
+                        )
+                        drawLine(
+                            color = TBlack,
+                            start = Offset(w * 0.48f, h * 0.92f),
+                            end = Offset(w * 0.63f, h * 0.32f),
+                            strokeWidth = barW,
+                            cap = StrokeCap.Butt
+                        )
+                        drawLine(
+                            color = TBlack,
+                            start = Offset(w * 0.74f, h * 0.92f),
+                            end = Offset(w * 0.91f, h * 0.08f),
+                            strokeWidth = barW,
+                            cap = StrokeCap.Butt
+                        )
+                    }
+                    Text(
+                        text = "adidas",
+                        fontSize = (size.value * 0.16f).sp,
+                        lineHeight = (size.value * 0.17f).sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TBlack
                     )
                 }
             }

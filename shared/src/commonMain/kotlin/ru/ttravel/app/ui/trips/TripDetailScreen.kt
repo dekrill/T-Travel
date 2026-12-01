@@ -1,7 +1,14 @@
 package ru.ttravel.app.ui.trips
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,10 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +73,8 @@ import ru.ttravel.app.theme.TRed
 import ru.ttravel.app.theme.TRedSoft
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TWhite
+import ru.ttravel.app.ui.components.TAvatar
+import ru.ttravel.app.ui.components.TripRole
 import ru.ttravel.app.ui.components.formatRubles
 import ru.ttravel.app.ui.expenses.ExpenseDbMapper
 import ru.ttravel.app.ui.expenses.TTravelBottomTabBar
@@ -212,6 +223,8 @@ fun TripDetailScreen(
         if (others.isEmpty()) "Пока только вы" else others.joinToString(", ")
     }
 
+    var isHeaderCollapsed by remember { mutableStateOf(false) }
+
     val cardDisplay = remember(tripCard) {
         tripCard?.let { "T-bank ${it.title} • ${it.last4}" } ?: "Не привязана"
     }
@@ -304,7 +317,7 @@ fun TripDetailScreen(
                                 .fillMaxWidth()
                                 .statusBarsPadding()
                                 .padding(horizontal = 20.dp)
-                                .padding(top = 10.dp, bottom = 12.dp)
+                                .padding(top = 10.dp, bottom = 4.dp)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -320,18 +333,24 @@ fun TripDetailScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
                                 Text(
                                     text = trip.title,
                                     fontSize = 30.sp,
+                                    lineHeight = 36.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = headerContentColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
 
+                                Spacer(modifier = Modifier.width(12.dp))
+
                                 Box(
                                     modifier = Modifier
+                                        .padding(top = 2.dp)
                                         .size(36.dp)
                                         .clip(CircleShape)
                                         .clickable { onEditTripClick() },
@@ -349,6 +368,7 @@ fun TripDetailScreen(
 
                                 Box(
                                     modifier = Modifier
+                                        .padding(top = 2.dp)
                                         .size(36.dp)
                                         .clip(CircleShape)
                                         .clickable(enabled = !isUploadingCover) {
@@ -373,29 +393,86 @@ fun TripDetailScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            val headerParticipants = remember(members, usersById, organizerId) {
+                                members
+                                    .filter { it.userId != organizerId }
+                                    .mapNotNull { usersById[it.userId] }
+                                    .distinctBy { it.id }
+                                    .ifEmpty { listOfNotNull(usersById[organizerId]) }
+                            }
 
-                            TripMetaLine("Время путешествия: $durationText", color = headerContentColor)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            TripMetaLine("Организатор: $organizerName", color = headerContentColor)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            TripMetaLine("Карта путешествия: $cardDisplay", color = headerContentColor)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            TripMetaLine("Группа: $groupNames", color = headerContentColor)
+                            AnimatedVisibility(
+                                visible = !isHeaderCollapsed,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(modifier = Modifier.height(14.dp))
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                                    TripMetaLine("Время путешествия: $durationText", color = headerContentColor)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    TripMetaLine("Организатор: $organizerName", color = headerContentColor)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    TripMetaLine("Карта путешествия: $cardDisplay", color = headerContentColor)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    TripMetaLine("Группа: $groupNames", color = headerContentColor)
+
+                                    if (headerParticipants.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            headerParticipants.take(5).forEach { participant ->
+                                                TAvatar(
+                                                    name = participant.name,
+                                                    role = TripRole.MEMBER,
+                                                    hat = hatFromCode(participant.activeHatCode),
+                                                    avatarPreset = participant.avatarPreset,
+                                                    size = 52.dp,
+                                                    borderColorOverride = TWhite,
+                                                    backgroundColorOverride = TWhite
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .width(34.dp)
-                                    .height(3.5.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (hasCover) Color.White.copy(alpha = 0.75f)
-                                        else Color(0xFF3A3A3C)
-                                    )
-                            )
+                                    .fillMaxWidth()
+                                    .height(24.dp)
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(
+                                            onTap = { isHeaderCollapsed = !isHeaderCollapsed }
+                                        )
+                                    }
+                                    .pointerInput(Unit) {
+                                        detectVerticalDragGestures(
+                                            onVerticalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                if (dragAmount < -2f) isHeaderCollapsed = true
+                                                else if (dragAmount > 2f) isHeaderCollapsed = false
+                                            }
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(34.dp)
+                                        .height(3.5.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (hasCover) Color.White.copy(alpha = 0.85f)
+                                            else Color(0xFF3A3A3C)
+                                        )
+                                )
+                            }
                         }
                     }
                 }

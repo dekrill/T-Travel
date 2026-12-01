@@ -137,6 +137,7 @@ object ExpenseDbMapper {
             subtitle = subtitle,
             role = role,
             hat = hatFromCode(profile.activeHatCode),
+            avatarPreset = profile.avatarPreset,
             isOrganizer = isOrg
         )
     }
