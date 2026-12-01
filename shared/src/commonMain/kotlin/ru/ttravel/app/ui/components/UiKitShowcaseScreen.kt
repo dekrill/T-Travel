@@ -157,7 +157,7 @@ fun UiKitShowcaseScreen(
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
-            TBudgetProgressBar(spentAmount = 42_500, totalBudget = 150_000)
+            TBudgetProgressBar(spentKopecks = 42_500_00L, budgetKopecks = 150_000_00L)
         }
 
         Spacer(modifier = Modifier.height(24.dp))
