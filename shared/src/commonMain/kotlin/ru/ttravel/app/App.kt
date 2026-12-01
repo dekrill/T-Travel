@@ -28,6 +28,27 @@ import ru.ttravel.app.ui.onboarding.OnboardingAvatarScreen
 import ru.ttravel.app.ui.onboarding.OnboardingGuideScreen
 import ru.ttravel.app.ui.onboarding.OnboardingScreen
 import ru.ttravel.app.ui.qr.QrScannerScreen
+import ru.ttravel.app.ui.expenses.CardSplitAmountScreen
+import ru.ttravel.app.ui.expenses.CashExpenseAmountScreen
+import ru.ttravel.app.ui.expenses.EditExpenseSplitsScreen
+import ru.ttravel.app.ui.expenses.ExpenseDetailScreen
+import ru.ttravel.app.ui.expenses.ExpenseModels
+import ru.ttravel.app.ui.expenses.ExpenseOperationUi
+import ru.ttravel.app.ui.expenses.ParticipantShareUi
+import ru.ttravel.app.ui.expenses.SelectOperationToSplitScreen
+import ru.ttravel.app.ui.expenses.SplitManualSharesScreen
+import ru.ttravel.app.ui.expenses.SplitMode
+import ru.ttravel.app.ui.expenses.SplitParticipantsScreen
+import ru.ttravel.app.ui.expenses.SplitSuccessOrigin
+import ru.ttravel.app.ui.expenses.SplitSuccessScreen
+import ru.ttravel.app.ui.expenses.TripOperationsScreen
+import ru.ttravel.app.ui.expenses.TripParticipantUi
+import ru.ttravel.app.ui.expenses.TripSummaryHeaderUi
+import ru.ttravel.app.ui.payments.PaymentCardUi
+import ru.ttravel.app.ui.payments.PaymentFeedItemUi
+import ru.ttravel.app.ui.payments.PaymentsScreen
+import ru.ttravel.app.ui.payments.TransferDebtScreen
+import ru.ttravel.app.ui.payments.TransferReceiptScreen
 import ru.ttravel.app.ui.trips.AllWorldCountries
 import ru.ttravel.app.ui.trips.CalendarDate
 import ru.ttravel.app.ui.trips.CreateTripScreen
@@ -51,7 +72,21 @@ private enum class AppRoute {
     CARD_RECIPIENT,
     CARD_TYPE,
     CARD_DESIGN,
-    CARD_ISSUED
+    CARD_ISSUED,
+    // Expenses flow
+    TRIP_OPERATIONS,
+    EXPENSE_DETAIL,
+    EDIT_EXPENSE_SPLITS,
+    SELECT_OPERATION_TO_SPLIT,
+    CARD_SPLIT_AMOUNT,
+    CASH_EXPENSE_AMOUNT,
+    SPLIT_PARTICIPANTS,
+    SPLIT_MANUAL_SHARES,
+    SPLIT_SUCCESS,
+    // Payments flow
+    PAYMENTS,
+    TRANSFER_DEBT,
+    TRANSFER_RECEIPT
 }
 
 @Composable
@@ -90,6 +125,40 @@ fun App() {
     var selectedNewCardDesign by remember { mutableStateOf(TravelCardDesign.METAL) }
     val repository = remember { TTravelRepository() }
     val coroutineScope = rememberCoroutineScope()
+
+    // --- Expenses state ---
+    // Текущая просматриваемая операция
+    var selectedOperation by remember { mutableStateOf<ExpenseOperationUi?>(null) }
+    // Операция, которую делим (для SelectOperationToSplit → CardSplitAmount/CashExpenseAmount)
+    var splitSourceOperation by remember { mutableStateOf<ExpenseOperationUi?>(null) }
+    // Сумма, подтверждённая на экране суммы разделения
+    var splitAmountKopecks by remember { mutableStateOf(0L) }
+    // Участники поездки (демо), используются в SplitParticipants
+    val splitParticipants = remember {
+        mutableStateListOf(
+            TripParticipantUi(id = "u1", name = "Кирилл", avatarLabel = "К"),
+            TripParticipantUi(id = "u2", name = "Полина", avatarLabel = "П"),
+            TripParticipantUi(id = "u3", name = "Ева", avatarLabel = "Е")
+        )
+    }
+    // Режим разделения и origin для SplitSuccess
+    var splitMode by remember { mutableStateOf(SplitMode.EQUAL) }
+    var splitSuccessOrigin by remember { mutableStateOf(SplitSuccessOrigin.CARD_EXPENSE) }
+    // Участники, выбранные на SplitParticipants
+    var selectedParticipants by remember { mutableStateOf<List<TripParticipantUi>>(emptyList()) }
+
+    // --- Payments state ---
+    // Демо-карты для TransferDebt
+    val paymentCards = remember {
+        mutableStateListOf(
+            PaymentCardUi(id = "pc1", title = "T-travel", last4 = "1345", balanceKopecks = 4_752_300L, isTravelCard = true),
+            PaymentCardUi(id = "pc2", title = "Black", last4 = "2846", balanceKopecks = 5_219_800L, isTravelCard = false)
+        )
+    }
+    // Данные перевода (для TransferReceipt)
+    var transferAmountKopecks by remember { mutableStateOf(0L) }
+    var transferCard by remember { mutableStateOf<PaymentCardUi?>(null) }
+    var transferRecipientName by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         if (repository.isBackendConfigured) {
@@ -153,7 +222,13 @@ fun App() {
                 friends = friends,
                 repository = repository,
                 selectedTab = selectedHomeTab,
-                onSelectTab = { selectedHomeTab = it },
+                onSelectTab = { tab ->
+                    if (tab == 2) {
+                        currentRoute = AppRoute.PAYMENTS
+                    } else {
+                        selectedHomeTab = tab
+                    }
+                },
                 tripsRefreshKey = tripsRefreshKey,
                 onTripClick = { trip ->
                     selectedTrip = trip
@@ -452,6 +527,85 @@ fun App() {
                         previousRoute
                     } else {
                         AppRoute.HOME
+                    }
+                }
+            )
+
+            // --- Payments flow ---
+            AppRoute.PAYMENTS -> PaymentsScreen(
+                totalSpentKopecks = 0L,
+                totalTransfersKopecks = 0L,
+                operations = emptyList(),
+                onAnalyticsClick = {},
+                onOperationClick = { operation ->
+                    // For demo we just pick first card
+                    val card = paymentCards.firstOrNull()
+                    if (card != null) {
+                        transferCard = card
+                        transferAmountKopecks = operation.amountKopecks
+                        transferRecipientName = operation.title
+                        currentRoute = AppRoute.TRANSFER_DEBT
+                    }
+                },
+                onTabSelected = { tab ->
+                    when (tab) {
+                        0 -> { currentRoute = AppRoute.HOME; selectedHomeTab = 0 }
+                        1 -> { currentRoute = AppRoute.HOME; selectedHomeTab = 1 }
+                        else -> { /* already on Payments */ }
+                    }
+                }
+            )
+
+            AppRoute.TRANSFER_DEBT -> TransferDebtScreen(
+                card = transferCard ?: paymentCards.first(),
+                initialAmountKopecks = transferAmountKopecks,
+                onBackClick = { currentRoute = AppRoute.PAYMENTS },
+                onTransferClick = { amount, selected ->
+                    // simulate transfer success
+                    transferAmountKopecks = amount
+                    transferCard = selected
+                    currentRoute = AppRoute.TRANSFER_RECEIPT
+                },
+                availableCards = paymentCards,
+                recipientName = transferRecipientName
+            )
+
+            AppRoute.TRANSFER_RECEIPT -> TransferReceiptScreen(
+                recipientName = transferRecipientName,
+                recipientPhone = "",
+                amountKopecks = transferAmountKopecks,
+                cardTitle = transferCard?.title ?: "",
+                cardLast4 = transferCard?.last4 ?: "",
+                isTravelCard = transferCard?.isTravelCard ?: false,
+                balanceBeforeKopecks = transferCard?.balanceKopecks ?: 0L,
+                balanceAfterKopecks = (transferCard?.balanceKopecks ?: 0L) - transferAmountKopecks,
+                onDoneClick = { currentRoute = AppRoute.HOME; selectedHomeTab = 2 }
+            )
+
+            // --- Expenses flow ---
+            AppRoute.TRIP_OPERATIONS -> TripOperationsScreen(
+                tripHeader = TripSummaryHeaderUi(
+                    tripTitle = selectedTrip?.title ?: "",
+                    durationLabel = "",
+                    organizerName = "",
+                    cardLabel = "",
+                    groupNamesLabel = ""
+                ),
+                myExpensesKopecks = 0L,
+                myTransfersKopecks = 0L,
+                groupDebtTotalKopecks = 0L,
+                debtors = emptyList(),
+                operations = emptyList(),
+                onBackClick = { currentRoute = AppRoute.TRIP_DETAIL },
+                onOperationClick = { op ->
+                    selectedOperation = op
+                    currentRoute = AppRoute.EXPENSE_DETAIL
+                },
+                onTabSelected = { tab ->
+                    when (tab) {
+                        0 -> { currentRoute = AppRoute.HOME; selectedHomeTab = 0 }
+                        2 -> currentRoute = AppRoute.PAYMENTS
+                        else -> { currentRoute = AppRoute.HOME; selectedHomeTab = tab }
                     }
                 }
             )
