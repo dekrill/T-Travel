@@ -74,6 +74,7 @@ import ru.ttravel.app.theme.TRedSoft
 import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TWhite
 import ru.ttravel.app.ui.components.TAvatar
+import ru.ttravel.app.ui.components.TBudgetProgressBar
 import ru.ttravel.app.ui.components.TripRole
 import ru.ttravel.app.ui.components.formatRubles
 import ru.ttravel.app.ui.expenses.ExpenseDbMapper
@@ -230,6 +231,12 @@ fun TripDetailScreen(
     }
 
     // Статистика из реальных операций БД
+    val totalTripSpentKopecks = remember(expenses) {
+        expenses
+            .filter { it.status != "disputed" }
+            .sumOf { it.totalAmountKopecks }
+    }
+
     val mySpentKopecks = remember(expenses, currentUserId) {
         expenses
             .filter { it.status != "disputed" && it.paidByUserId == currentUserId }
@@ -507,6 +514,13 @@ fun TripDetailScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    TBudgetProgressBar(
+                        spentKopecks = totalTripSpentKopecks,
+                        budgetKopecks = trip.budgetKopecks ?: 0L
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 

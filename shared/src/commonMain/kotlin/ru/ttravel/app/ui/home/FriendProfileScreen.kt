@@ -82,7 +82,8 @@ import ttravel.shared.generated.resources.avatar_male
 data class SharedFriendTripUi(
     val trip: TripDto,
     val friendRoleText: String,
-    val durationText: String
+    val durationText: String,
+    val spentKopecks: Long = 0L
 )
 
 private val FigmaTitleColor = Color(0xFF303030)
@@ -133,6 +134,11 @@ fun FriendProfileScreen(
         val tripIds = trips.mapNotNull { it.id }
         val allMembers = repository.fetchTripMembersForTrips(tripIds).getOrDefault(emptyList())
         val membersByTrip = allMembers.groupBy { it.tripId }
+        val spentByTripId = repository.fetchExpensesForTrips(tripIds)
+            .getOrDefault(emptyList())
+            .filter { it.status != "disputed" && it.tripId.isNotBlank() }
+            .groupBy { it.tripId }
+            .mapValues { (_, list) -> list.sumOf { it.totalAmountKopecks } }
 
         val matchedTrips = trips.mapNotNull { trip ->
             val tripId = trip.id
@@ -152,7 +158,8 @@ fun FriendProfileScreen(
                 SharedFriendTripUi(
                     trip = trip,
                     friendRoleText = "Роль ${toGenitiveName(displayName)}: $roleValue",
-                    durationText = "Время путешествия: ${formatDurationDaysRu(trip.startDate, trip.endDate)}"
+                    durationText = "Время путешествия: ${formatDurationDaysRu(trip.startDate, trip.endDate)}",
+                    spentKopecks = tripId?.let { spentByTripId[it] } ?: 0L
                 )
             }
         }
@@ -561,6 +568,8 @@ private fun SharedTripCard(
         roleText = item.friendRoleText,
         durationText = item.durationText,
         coverUrl = item.trip.coverUrl,
+        spentKopecks = item.spentKopecks,
+        budgetKopecks = item.trip.budgetKopecks ?: 0L,
         onClick = onClick
     )
 }
