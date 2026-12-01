@@ -27,7 +27,9 @@ import ru.ttravel.app.ui.cards.TravelCardIssuedScreen
 import ru.ttravel.app.ui.cards.TravelCardRecipientScreen
 import ru.ttravel.app.ui.cards.TravelCardTypeScreen
 import ru.ttravel.app.ui.components.CountryHat
+import ru.ttravel.app.ui.components.KeyboardAwareBackHandler
 import ru.ttravel.app.ui.home.FriendItem
+import ru.ttravel.app.ui.home.FriendProfileScreen
 import ru.ttravel.app.ui.home.HomeScreen
 import ru.ttravel.app.ui.onboarding.AvatarPreset
 import ru.ttravel.app.ui.onboarding.OnboardingAvatarScreen
@@ -65,6 +67,7 @@ import ru.ttravel.app.ui.trips.EditTripScreen
 import ru.ttravel.app.ui.trips.SelectCountryScreen
 import ru.ttravel.app.ui.trips.SelectDatesScreen
 import ru.ttravel.app.ui.trips.TripDetailScreen
+import ru.ttravel.app.ui.trips.hatFromCode
 
 private enum class AppRoute {
     ONBOARDING_NAME,
@@ -72,6 +75,7 @@ private enum class AppRoute {
     ONBOARDING_AVATAR,
     ONBOARDING_GUIDE,
     HOME,
+    FRIEND_PROFILE,
     CREATE_TRIP,
     TRIP_DETAIL,
     EDIT_TRIP,
@@ -140,6 +144,8 @@ fun App() {
     var editCoverBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     val friends = remember { mutableStateListOf<FriendItem>() }
+    var selectedFriend by remember { mutableStateOf<FriendItem?>(null) }
+    var tripDetailReturnRoute by remember { mutableStateOf(AppRoute.HOME) }
     var currentUserProfile by remember { mutableStateOf<UserProfileDto?>(null) }
     val cards = remember { mutableStateListOf<CardDto>() }
     var selectedCardId by remember { mutableStateOf<String?>(null) }
@@ -215,12 +221,8 @@ fun App() {
     }
 
     // --- Payments state ---
-    val paymentCards = remember {
-        mutableStateListOf(
-            PaymentCardUi(id = "pc1", title = "T-travel", last4 = "1345", balanceKopecks = 4_752_300L, isTravelCard = true),
-            PaymentCardUi(id = "pc2", title = "Black", last4 = "2846", balanceKopecks = 5_219_800L, isTravelCard = false)
-        )
-    }
+    val paymentCards = remember { mutableStateListOf<PaymentCardUi>() }
+    var isIssuingCard by remember { mutableStateOf(false) }
     var paymentsTotalSpentKopecks by remember { mutableStateOf(0L) }
     var paymentsTotalTransfersKopecks by remember { mutableStateOf(0L) }
     var isRefreshingPayments by remember { mutableStateOf(false) }
@@ -304,13 +306,42 @@ fun App() {
         }
     }
 
+    fun pickTransferCard(amountKopecks: Long): PaymentCardUi? {
+        val activeSelected = selectedCardId?.let { selId ->
+            paymentCards.firstOrNull { it.id == selId && it.balanceKopecks >= amountKopecks }
+        }
+        return activeSelected
+            ?: paymentCards.firstOrNull { it.balanceKopecks >= amountKopecks }
+            ?: selectedCardId?.let { selId -> paymentCards.firstOrNull { it.id == selId } }
+            ?: paymentCards.maxByOrNull { it.balanceKopecks }
+    }
+
+    fun applyLoadedCards(loadedCards: List<CardDto>) {
+        cards.clear()
+        cards.addAll(loadedCards)
+        paymentCards.clear()
+        paymentCards.addAll(loadedCards.map { ExpenseDbMapper.toPaymentCardUi(it) })
+        val resolved = selectedCardId?.let { selId ->
+            loadedCards.firstOrNull { (it.id ?: it.last4) == selId }
+        } ?: loadedCards.firstOrNull()
+        selectedCard = resolved
+        selectedCardId = resolved?.let { it.id ?: it.last4 }
+    }
+
+    suspend fun refreshUserCards() {
+        if (!repository.isBackendConfigured) return
+        repository.fetchCards().onSuccess { dbCards ->
+            applyLoadedCards(dbCards)
+        }
+    }
+
     suspend fun refreshPaymentsData() {
         if (!repository.isBackendConfigured) return
         val currentUid = repository.currentUserId()
         val trips = repository.fetchTrips().getOrDefault(emptyList())
         val tripIds = trips.mapNotNull { it.id }
         val expenses = repository.fetchExpensesForTrips(tripIds).getOrDefault(emptyList())
-        val settlements = repository.fetchSettlementsForTrips(tripIds).getOrDefault(emptyList())
+        val settlements = repository.fetchSettlementsForPayments(tripIds).getOrDefault(emptyList())
         val userIds = buildSet {
             expenses.forEach { add(it.paidByUserId) }
             settlements.forEach {
@@ -319,12 +350,12 @@ fun App() {
             }
         }.toList()
         val usersById = repository.fetchUsersByIds(userIds).getOrDefault(emptyList()).associateBy { it.id }
-        val dbCards = repository.fetchCards().getOrDefault(emptyList())
+        val dbCardsResult = repository.fetchCards()
+        val dbCards = dbCardsResult.getOrDefault(emptyList())
         val cardsById = dbCards.mapNotNull { c -> c.id?.let { it to c } }.toMap()
 
-        if (dbCards.any { it.balanceKopecks > 0L }) {
-            paymentCards.clear()
-            paymentCards.addAll(dbCards.map { ExpenseDbMapper.toPaymentCardUi(it) })
+        dbCardsResult.onSuccess { loaded ->
+            applyLoadedCards(loaded)
         }
 
         paymentsTotalSpentKopecks = expenses
@@ -337,9 +368,10 @@ fun App() {
         paymentTransferTargetById.clear()
         paymentPendingRequestIdByFeedId.clear()
         settlements.forEach { st ->
-            if (st.kind == "request" && st.status == "pending" && st.fromUserId == currentUid) {
+            val reqTripId = st.tripId
+            if (st.kind == "request" && st.status == "pending" && st.fromUserId == currentUid && !reqTripId.isNullOrBlank()) {
                 val feedId = "set_${st.id ?: st.idempotencyKey}"
-                paymentTransferTargetById[feedId] = st.tripId to st.toUserId
+                paymentTransferTargetById[feedId] = reqTripId to st.toUserId
                 val requestId = st.id
                 if (!requestId.isNullOrBlank()) {
                     paymentPendingRequestIdByFeedId[feedId] = requestId
@@ -360,30 +392,30 @@ fun App() {
     }
 
     LaunchedEffect(currentRoute, tripsRefreshKey) {
-        if ((currentRoute == AppRoute.PAYMENTS || currentRoute == AppRoute.TRANSFER_DEBT) && repository.isBackendConfigured) {
-            refreshPaymentsData()
+        if (!repository.isBackendConfigured) return@LaunchedEffect
+        when (currentRoute) {
+            AppRoute.PAYMENTS, AppRoute.TRANSFER_DEBT -> refreshPaymentsData()
+            AppRoute.HOME, AppRoute.SELECT_CARD -> refreshUserCards()
+            else -> Unit
         }
     }
 
     suspend fun refreshFriendsOnce() {
         if (!repository.isBackendConfigured) return
         repository.fetchFriends().onSuccess { remoteFriends ->
-            remoteFriends.forEach { profile ->
-                val alreadyAdded = friends.any { existing ->
-                    (existing.id != null && existing.id == profile.id) ||
-                        (existing.id == null && existing.name == profile.name)
-                }
-                if (!alreadyAdded) {
-                    friends.add(
-                        FriendItem(
-                            name = profile.name,
-                            subtitle = "В друзьях",
-                            hat = CountryHat.VIETNAM,
-                            id = profile.id
-                        )
-                    )
-                }
+            val existingById = friends.mapNotNull { f -> f.id?.let { it to f } }.toMap()
+            val mapped = remoteFriends.map { profile ->
+                val prev = existingById[profile.id]
+                FriendItem(
+                    name = profile.name,
+                    subtitle = prev?.subtitle ?: "В друзьях",
+                    hat = prev?.hat ?: hatFromCode(profile.activeHatCode),
+                    id = profile.id,
+                    avatarPreset = profile.avatarPreset
+                )
             }
+            friends.clear()
+            friends.addAll(mapped)
         }
     }
 
@@ -412,6 +444,7 @@ fun App() {
                 repository.syncPendingQueue()
                 tripsRefreshKey++
                 refreshFriendsOnce()
+                refreshUserCards()
             }
         }
     }
@@ -516,7 +549,77 @@ fun App() {
         }
     }
 
+    val canNavigateBack = when (currentRoute) {
+        AppRoute.ONBOARDING_NAME -> false
+        AppRoute.HOME -> selectedHomeTab != 0
+        else -> true
+    }
+
+    val handleSystemBack: () -> Unit = {
+        when (currentRoute) {
+            AppRoute.ONBOARDING_NAME -> Unit
+            AppRoute.ONBOARDING_WELCOME -> currentRoute = AppRoute.ONBOARDING_NAME
+            AppRoute.ONBOARDING_AVATAR -> currentRoute = AppRoute.ONBOARDING_WELCOME
+            AppRoute.ONBOARDING_GUIDE -> currentRoute = AppRoute.ONBOARDING_AVATAR
+            AppRoute.HOME -> if (selectedHomeTab != 0) selectedHomeTab = 0
+            AppRoute.FRIEND_PROFILE -> currentRoute = AppRoute.HOME
+            AppRoute.CREATE_TRIP -> currentRoute = AppRoute.HOME
+            AppRoute.TRIP_DETAIL -> {
+                if (tripDetailReturnRoute == AppRoute.FRIEND_PROFILE) {
+                    currentRoute = AppRoute.FRIEND_PROFILE
+                } else {
+                    selectedHomeTab = 1
+                    currentRoute = AppRoute.HOME
+                }
+            }
+            AppRoute.EDIT_TRIP -> {
+                editCoverBytes = null
+                currentRoute = AppRoute.TRIP_DETAIL
+            }
+            AppRoute.SELECT_COUNTRY,
+            AppRoute.SELECT_DATES -> currentRoute = pickerReturnRoute
+            AppRoute.QR_SCANNER -> currentRoute = previousRoute
+            AppRoute.SELECT_CARD -> currentRoute = AppRoute.HOME
+            AppRoute.CARD_RECIPIENT -> currentRoute = AppRoute.SELECT_CARD
+            AppRoute.CARD_TYPE -> currentRoute = AppRoute.CARD_RECIPIENT
+            AppRoute.CARD_DESIGN -> currentRoute = AppRoute.CARD_TYPE
+            AppRoute.CARD_ISSUED -> currentRoute = AppRoute.CARD_DESIGN
+            AppRoute.TRIP_OPERATIONS -> currentRoute = AppRoute.TRIP_DETAIL
+            AppRoute.EXPENSE_DETAIL -> currentRoute = expenseDetailReturnRoute
+            AppRoute.EDIT_EXPENSE_SPLITS -> currentRoute = AppRoute.EXPENSE_DETAIL
+            AppRoute.SELECT_OPERATION_TO_SPLIT -> currentRoute = AppRoute.HOME
+            AppRoute.CARD_SPLIT_AMOUNT -> currentRoute = splitAmountBackRoute
+            AppRoute.CASH_EXPENSE_AMOUNT -> currentRoute = AppRoute.SELECT_OPERATION_TO_SPLIT
+            AppRoute.SPLIT_PARTICIPANTS -> {
+                currentRoute = if (splitSuccessOrigin == SplitSuccessOrigin.CASH_EXPENSE) {
+                    AppRoute.CASH_EXPENSE_AMOUNT
+                } else {
+                    AppRoute.CARD_SPLIT_AMOUNT
+                }
+            }
+            AppRoute.SPLIT_MANUAL_SHARES -> currentRoute = AppRoute.SPLIT_PARTICIPANTS
+            AppRoute.SPLIT_SUCCESS -> {
+                selectedHomeTab = 0
+                currentRoute = AppRoute.HOME
+            }
+            AppRoute.PAYMENTS -> {
+                selectedHomeTab = 0
+                currentRoute = AppRoute.HOME
+            }
+            AppRoute.TRANSFER_DEBT -> currentRoute = transferReturnRoute
+            AppRoute.TRANSFER_RECEIPT -> {
+                tripsRefreshKey++
+                tripDetailRefreshKey++
+                currentRoute = transferReturnRoute
+            }
+        }
+    }
+
     TTravelTheme {
+        KeyboardAwareBackHandler(
+            canNavigateBack = canNavigateBack,
+            onNavigateBack = handleSystemBack
+        )
         when (currentRoute) {
             AppRoute.ONBOARDING_NAME -> OnboardingNameScreen(
                 name = nameInput,
@@ -547,6 +650,7 @@ fun App() {
                             repository.syncPendingQueue()
                             tripsRefreshKey++
                             refreshFriendsOnce()
+                            refreshUserCards()
                             currentRoute = AppRoute.ONBOARDING_WELCOME
                         }.onFailure {
                             registrationError = "Не удалось создать профиль. Проверьте интернет"
@@ -609,6 +713,7 @@ fun App() {
                 tripsRefreshKey = tripsRefreshKey,
                 onTripClick = { trip ->
                     selectedTrip = trip
+                    tripDetailReturnRoute = AppRoute.HOME
                     currentRoute = AppRoute.TRIP_DETAIL
                 },
                 onSplitBillClick = { trip ->
@@ -621,9 +726,7 @@ fun App() {
                     currentRoute = AppRoute.SELECT_OPERATION_TO_SPLIT
                 },
                 onTransferRequestClick = { prompt ->
-                    val chosenCard = paymentCards.firstOrNull { it.balanceKopecks >= prompt.amountKopecks }
-                        ?: paymentCards.maxByOrNull { it.balanceKopecks }
-                        ?: paymentCards.first()
+                    val chosenCard = pickTransferCard(prompt.amountKopecks)
                     transferTripId = prompt.tripId
                     transferRecipientId = prompt.toUserId
                     transferRecipientName = prompt.recipientName
@@ -632,6 +735,10 @@ fun App() {
                     transferCard = chosenCard
                     transferReturnRoute = AppRoute.HOME
                     currentRoute = AppRoute.TRANSFER_DEBT
+                },
+                onFriendClick = { friend ->
+                    selectedFriend = friend
+                    currentRoute = AppRoute.FRIEND_PROFILE
                 },
                 onFriendAdded = { profile ->
                     val alreadyAdded = friends.any { existing ->
@@ -643,34 +750,29 @@ fun App() {
                             FriendItem(
                                 name = profile.name,
                                 subtitle = "В друзьях",
-                                hat = CountryHat.VIETNAM,
-                                id = profile.id
+                                hat = hatFromCode(profile.activeHatCode),
+                                id = profile.id,
+                                avatarPreset = profile.avatarPreset
                             )
                         )
                     }
                 },
                 onRefreshFriends = syncFriendsFromBackend,
+                onRefreshCards = { refreshUserCards() },
                 selectedCard = selectedCard,
                 onScanQrClick = {
                     previousRoute = AppRoute.HOME
                     currentRoute = AppRoute.QR_SCANNER
                 },
                 onAddCardClick = {
-                    if (repository.isBackendConfigured && cards.isEmpty()) {
+                    if (repository.isBackendConfigured) {
                         coroutineScope.launch {
-                            repository.fetchCards().onSuccess { remoteCards ->
-                                cards.clear()
-                                if (remoteCards.isNotEmpty()) {
-                                    cards.addAll(remoteCards)
-                                } else {
-                                    cards.addAll(demoCards())
-                                }
-                            }.onFailure {
-                                if (cards.isEmpty()) cards.addAll(demoCards())
-                            }
+                            refreshUserCards()
                         }
                     } else if (cards.isEmpty()) {
                         cards.addAll(demoCards())
+                        paymentCards.clear()
+                        paymentCards.addAll(cards.map { ExpenseDbMapper.toPaymentCardUi(it) })
                     }
                     currentRoute = AppRoute.SELECT_CARD
                 },
@@ -678,6 +780,68 @@ fun App() {
                     currentRoute = AppRoute.CREATE_TRIP
                 }
             )
+
+            AppRoute.FRIEND_PROFILE -> {
+                val activeFriend = selectedFriend
+                if (activeFriend == null) {
+                    currentRoute = AppRoute.HOME
+                } else {
+                    FriendProfileScreen(
+                        friend = activeFriend,
+                        repository = repository,
+                        refreshKey = tripsRefreshKey,
+                        onBackClick = { currentRoute = AppRoute.HOME },
+                        onTransferClick = { sharedTrips, pendingPrompt ->
+                            val targetAmount = pendingPrompt?.amountKopecks ?: 0L
+                            transferTripId = pendingPrompt?.tripId
+                                ?: sharedTrips.firstOrNull()?.trip?.id
+                            transferRecipientId = activeFriend.id
+                            transferRecipientName = activeFriend.name
+                            transferPendingRequestIds = pendingPrompt?.requestIds ?: emptyList()
+                            transferAmountKopecks = targetAmount
+                            transferCard = pickTransferCard(targetAmount)
+                            transferReturnRoute = AppRoute.FRIEND_PROFILE
+                            currentRoute = AppRoute.TRANSFER_DEBT
+                        },
+                        onRemoveFriend = {
+                            val friendId = activeFriend.id
+                            val result = if (repository.isBackendConfigured && !friendId.isNullOrBlank()) {
+                                repository.removeFriend(friendId)
+                            } else {
+                                Result.success(Unit)
+                            }
+                            result.onSuccess {
+                                friends.removeAll { existing ->
+                                    (friendId != null && existing.id == friendId) ||
+                                        (friendId == null && existing.name == activeFriend.name)
+                                }
+                                selectedFriend = null
+                                tripsRefreshKey++
+                                currentRoute = AppRoute.HOME
+                            }
+                            result
+                        },
+                        onTripClick = { trip ->
+                            selectedTrip = trip
+                            tripDetailReturnRoute = AppRoute.FRIEND_PROFILE
+                            currentRoute = AppRoute.TRIP_DETAIL
+                        },
+                        onTabSelected = { tab ->
+                            when (tab) {
+                                0 -> {
+                                    selectedHomeTab = 0
+                                    currentRoute = AppRoute.HOME
+                                }
+                                1 -> {
+                                    selectedHomeTab = 1
+                                    currentRoute = AppRoute.HOME
+                                }
+                                else -> currentRoute = AppRoute.PAYMENTS
+                            }
+                        }
+                    )
+                }
+            }
 
             AppRoute.CREATE_TRIP -> CreateTripScreen(
                 repository = repository,
@@ -725,8 +889,12 @@ fun App() {
                         repository = repository,
                         refreshKey = tripDetailRefreshKey,
                         onBackClick = {
-                            selectedHomeTab = 1
-                            currentRoute = AppRoute.HOME
+                            if (tripDetailReturnRoute == AppRoute.FRIEND_PROFILE) {
+                                currentRoute = AppRoute.FRIEND_PROFILE
+                            } else {
+                                selectedHomeTab = 1
+                                currentRoute = AppRoute.HOME
+                            }
                         },
                         onTripUpdated = { updated ->
                             selectedTrip = updated
@@ -909,25 +1077,57 @@ fun App() {
 
             AppRoute.CARD_ISSUED -> {
                 val finishIssuedCard: () -> Unit = {
-                    val createdStyle = when (selectedNewCardDesign) {
-                        TravelCardDesign.METAL -> "travel_metal"
-                        TravelCardDesign.GOLD -> "travel_gold"
-                        TravelCardDesign.LEATHER -> "travel_leather"
+                    if (!isIssuingCard) {
+                        val createdStyle = when (selectedNewCardDesign) {
+                            TravelCardDesign.METAL -> "travel_metal"
+                            TravelCardDesign.GOLD -> "travel_gold"
+                            TravelCardDesign.LEATHER -> "travel_leather"
+                        }
+                        val initialBalanceKopecks =
+                            kotlin.random.Random.nextLong(10_000L, 20_001L) * 100L
+                        val localFallback = CardDto(
+                            id = "travel-1345-${kotlin.random.Random.nextInt(1000, 9999)}",
+                            userId = repository.currentUserId() ?: "demo",
+                            title = "T-travel",
+                            last4 = "1345",
+                            cardStyle = createdStyle,
+                            balanceKopecks = initialBalanceKopecks
+                        )
+                        val applyCreatedCard: (CardDto) -> Unit = { created ->
+                            if (cards.none { it.id == created.id }) {
+                                cards.add(0, created)
+                            }
+                            val paymentUi = ExpenseDbMapper.toPaymentCardUi(created)
+                            if (paymentCards.none { it.id == paymentUi.id }) {
+                                paymentCards.add(0, paymentUi)
+                            }
+                            selectedCardId = created.id ?: created.last4
+                            selectedCard = created
+                            currentRoute = AppRoute.HOME
+                        }
+
+                        if (repository.isBackendConfigured) {
+                            isIssuingCard = true
+                            coroutineScope.launch {
+                                try {
+                                    repository.createCard(
+                                        title = "T-travel",
+                                        last4 = "1345",
+                                        cardStyle = createdStyle,
+                                        balanceKopecks = initialBalanceKopecks
+                                    ).onSuccess { saved ->
+                                        applyCreatedCard(saved)
+                                    }.onFailure {
+                                        applyCreatedCard(localFallback)
+                                    }
+                                } finally {
+                                    isIssuingCard = false
+                                }
+                            }
+                        } else {
+                            applyCreatedCard(localFallback)
+                        }
                     }
-                    val createdCard = CardDto(
-                        id = "travel-1345",
-                        userId = repository.currentUserId() ?: "demo",
-                        title = "T-travel",
-                        last4 = "1345",
-                        cardStyle = createdStyle,
-                        balanceKopecks = 0L
-                    )
-                    if (cards.none { it.id == createdCard.id }) {
-                        cards.add(0, createdCard)
-                    }
-                    selectedCardId = createdCard.id
-                    selectedCard = createdCard
-                    currentRoute = AppRoute.HOME
                 }
                 TravelCardIssuedScreen(
                     selectedDesign = selectedNewCardDesign,
@@ -958,8 +1158,9 @@ fun App() {
                                             FriendItem(
                                                 name = profile.name,
                                                 subtitle = "Добавлен в друзья по QR",
-                                                hat = CountryHat.VIETNAM,
-                                                id = profile.id
+                                                hat = hatFromCode(profile.activeHatCode),
+                                                id = profile.id,
+                                                avatarPreset = profile.avatarPreset
                                             )
                                         )
                                     }
@@ -1017,14 +1218,13 @@ fun App() {
                 onAnalyticsClick = {},
                 onOperationClick = { operation ->
                     val target = paymentTransferTargetById[operation.id] ?: return@PaymentsScreen
-                    val card = paymentCards.firstOrNull { it.balanceKopecks >= kotlin.math.abs(operation.amountKopecks) }
-                        ?: paymentCards.maxByOrNull { it.balanceKopecks }
-                        ?: return@PaymentsScreen
+                    val amountAbs = kotlin.math.abs(operation.amountKopecks)
+                    val card = pickTransferCard(amountAbs)
                     transferTripId = target.first
                     transferRecipientId = target.second
                     transferPendingRequestIds = listOfNotNull(paymentPendingRequestIdByFeedId[operation.id])
                     transferCard = card
-                    transferAmountKopecks = kotlin.math.abs(operation.amountKopecks)
+                    transferAmountKopecks = amountAbs
                     transferRecipientName = operation.title
                     transferReturnRoute = AppRoute.PAYMENTS
                     currentRoute = AppRoute.TRANSFER_DEBT
@@ -1039,7 +1239,7 @@ fun App() {
             )
 
             AppRoute.TRANSFER_DEBT -> TransferDebtScreen(
-                card = transferCard ?: paymentCards.first(),
+                card = transferCard ?: paymentCards.firstOrNull(),
                 initialAmountKopecks = transferAmountKopecks,
                 onBackClick = { currentRoute = transferReturnRoute },
                 onTransferClick = { amount, selected ->
@@ -1053,42 +1253,69 @@ fun App() {
                     if (cardIndex >= 0) {
                         paymentCards[cardIndex] = selected.copy(balanceKopecks = afterBalance)
                     }
+                    val dtoIdx = cards.indexOfFirst { (it.id ?: it.last4) == selected.id }
+                    if (dtoIdx >= 0) {
+                        cards[dtoIdx] = cards[dtoIdx].copy(balanceKopecks = afterBalance)
+                    }
+                    if ((selectedCard?.id ?: selectedCard?.last4) == selected.id) {
+                        selectedCard = selectedCard?.copy(balanceKopecks = afterBalance)
+                    }
 
                     val tripId = transferTripId
                     val toUid = transferRecipientId
                     val pendingReqIds = transferPendingRequestIds
                     val fromUid = repository.currentUserId()
-                    if (repository.isBackendConfigured && !tripId.isNullOrBlank() && !toUid.isNullOrBlank() && !fromUid.isNullOrBlank() && toUid != fromUid) {
+                    paymentsTotalTransfersKopecks += amount
+                    paymentsFeedItems.add(
+                        0,
+                        ru.ttravel.app.ui.payments.PaymentFeedItemUi(
+                            id = "optimistic_${selected.id}_${amount}_${paymentsFeedItems.size}",
+                            dateGroup = "Сегодня",
+                            title = transferRecipientName.ifBlank { "Перевод" },
+                            category = "Переводы",
+                            amountKopecks = -amount,
+                            cardTitle = selected.title,
+                            iconType = ru.ttravel.app.ui.payments.PaymentFeedIconType.TRANSFER
+                        )
+                    )
+                    if (repository.isBackendConfigured) {
                         coroutineScope.launch {
                             val cardId = selected.id.takeIf { it.length == 36 }
-                            val primaryReqId = pendingReqIds.firstOrNull()
-                            val completedExisting = if (!primaryReqId.isNullOrBlank()) {
-                                repository.completePendingTransferRequest(
-                                    settlementId = primaryReqId,
-                                    amountKopecks = amount,
-                                    fromCardId = cardId
-                                ).getOrNull()
-                            } else {
-                                null
-                            }
-                            if (completedExisting != null) {
-                                val extraIds = pendingReqIds.drop(1)
-                                if (extraIds.isNotEmpty()) {
-                                    repository.deleteSettlements(extraIds)
+                            if (!toUid.isNullOrBlank() && !fromUid.isNullOrBlank() && toUid != fromUid) {
+                                val primaryReqId = pendingReqIds.firstOrNull()
+                                val completedExisting = if (!primaryReqId.isNullOrBlank() && !tripId.isNullOrBlank()) {
+                                    repository.completePendingTransferRequest(
+                                        settlementId = primaryReqId,
+                                        amountKopecks = amount,
+                                        fromCardId = cardId
+                                    ).getOrNull()
+                                } else {
+                                    null
                                 }
-                            } else {
-                                repository.createSettlementOfflineFirst(
-                                    tripId = tripId,
-                                    fromUserId = fromUid,
-                                    toUserId = toUid,
-                                    amountKopecks = amount,
-                                    fromCardId = cardId,
-                                    kind = "transfer"
-                                )
+                                if (completedExisting != null) {
+                                    val extraIds = pendingReqIds.drop(1)
+                                    if (extraIds.isNotEmpty()) {
+                                        repository.deleteSettlements(extraIds)
+                                    }
+                                } else {
+                                    repository.createSettlementOfflineFirst(
+                                        tripId = tripId,
+                                        fromUserId = fromUid,
+                                        toUserId = toUid,
+                                        amountKopecks = amount,
+                                        fromCardId = cardId,
+                                        kind = "transfer"
+                                    )
+                                }
+                            }
+                            if (cardId != null) {
+                                repository.updateCardBalance(cardId, afterBalance)
                             }
                             transferPendingRequestIds = emptyList()
                             tripsRefreshKey++
                             tripDetailRefreshKey++
+                            refreshUserCards()
+                            refreshPaymentsData()
                         }
                     }
                     currentRoute = AppRoute.TRANSFER_RECEIPT
@@ -1106,6 +1333,7 @@ fun App() {
                 isTravelCard = transferCard?.isTravelCard ?: false,
                 balanceBeforeKopecks = transferCardBeforeBalance,
                 balanceAfterKopecks = transferCardAfterBalance,
+                cardStyle = transferCard?.cardStyle,
                 onDoneClick = {
                     tripsRefreshKey++
                     tripDetailRefreshKey++

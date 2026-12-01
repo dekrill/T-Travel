@@ -137,6 +137,7 @@ object ExpenseDbMapper {
             subtitle = subtitle,
             role = role,
             hat = hatFromCode(profile.activeHatCode),
+            avatarPreset = profile.avatarPreset,
             isOrganizer = isOrg
         )
     }
@@ -190,12 +191,18 @@ object ExpenseDbMapper {
         )
     }
 
+    fun isTravelCardStyle(cardStyle: String): Boolean {
+        val style = cardStyle.lowercase()
+        return style.startsWith("travel") || style == "t_travel"
+    }
+
     fun toPaymentCardUi(card: CardDto): PaymentCardUi = PaymentCardUi(
         id = card.id ?: card.last4,
         title = card.title,
         last4 = card.last4,
         balanceKopecks = card.balanceKopecks,
-        isTravelCard = card.cardStyle.startsWith("travel") || card.cardStyle == "t_travel"
+        isTravelCard = isTravelCardStyle(card.cardStyle),
+        cardStyle = card.cardStyle
     )
 
     fun toPaymentFeedItems(
@@ -226,7 +233,7 @@ object ExpenseDbMapper {
                 } else {
                     null
                 }
-                PaymentFeedItemUi(
+                exp to PaymentFeedItemUi(
                     id = "exp_${exp.id ?: exp.idempotencyKey}",
                     dateGroup = formatDateGroup(exp.occurredAt),
                     title = exp.merchantName,
@@ -246,7 +253,7 @@ object ExpenseDbMapper {
                 val peerId = if (isOutgoing) st.toUserId else st.fromUserId
                 val peerName = usersById[peerId]?.name ?: "Участник"
                 val cardLabel = st.fromCardId?.let { cardsById[it]?.title } ?: "Перевод"
-                PaymentFeedItemUi(
+                st to PaymentFeedItemUi(
                     id = "set_${st.id ?: st.idempotencyKey}",
                     dateGroup = formatDateGroup(st.createdAt),
                     title = peerName,
@@ -260,6 +267,16 @@ object ExpenseDbMapper {
             }
         }
 
-        return expenseItems + settlementItems
+        val combined = buildList {
+            expenseItems.forEach { (exp, item) ->
+                add((exp.occurredAt ?: exp.createdAt ?: "") to item)
+            }
+            settlementItems.forEach { (st, item) ->
+                add((st.createdAt ?: "") to item)
+            }
+        }
+        return combined
+            .sortedByDescending { (ts, _) -> ts.ifBlank { "9999-12-31T23:59:59" } }
+            .map { it.second }
     }
 }

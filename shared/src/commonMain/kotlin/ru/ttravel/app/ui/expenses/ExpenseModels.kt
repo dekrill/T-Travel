@@ -152,6 +152,7 @@ data class TripParticipantUi(
     val subtitle: String,
     val role: TripRole = TripRole.MEMBER,
     val hat: CountryHat = CountryHat.NONE,
+    val avatarPreset: String = "male",
     val isOrganizer: Boolean = false
 )
 
@@ -215,14 +216,16 @@ internal object ExpensePreviewSamples {
         name = "Полина",
         subtitle = "3 поездки вместе",
         role = TripRole.MEMBER,
-        hat = CountryHat.VIETNAM
+        hat = CountryHat.VIETNAM,
+        avatarPreset = "female"
     )
     val eva = TripParticipantUi(
         id = "eva",
         name = "Ева",
         subtitle = "В поездке",
         role = TripRole.MEMBER,
-        hat = CountryHat.NONE
+        hat = CountryHat.NONE,
+        avatarPreset = "female"
     )
 
     val chuvachkiHeader = TripSummaryHeaderUi(

@@ -128,6 +128,7 @@ fun SplitManualSharesScreen(
                                 name = participant.name,
                                 role = participant.role,
                                 hat = participant.hat,
+                                avatarPreset = participant.avatarPreset,
                                 size = 44.dp
                             )
                             Spacer(modifier = Modifier.width(12.dp))

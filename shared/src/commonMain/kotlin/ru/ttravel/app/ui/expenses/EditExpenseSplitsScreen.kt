@@ -139,6 +139,7 @@ fun EditExpenseSplitsScreen(
                                 name = share.participant.name,
                                 role = share.participant.role,
                                 hat = share.participant.hat,
+                                avatarPreset = share.participant.avatarPreset,
                                 size = 44.dp
                             )
                             Spacer(modifier = Modifier.width(12.dp))

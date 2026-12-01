@@ -22,7 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,7 +83,46 @@ fun TBudgetProgressBar(
 }
 
 /**
- * Единый верхний бар экрана с аккуратной чёрной стрелкой назад в стиле Т-Банка.
+ * Единая векторная стрелка назад из макета Figma (24x19 dp, скруглённые концы, #A44FFE).
+ */
+@Composable
+fun TBackArrowIcon(
+    modifier: Modifier = Modifier,
+    color: Color = TPurple
+) {
+    Canvas(modifier = modifier.size(width = 24.dp, height = 19.dp)) {
+        val strokePx = 2.4.dp.toPx()
+        val midY = size.height / 2f
+        val leftX = size.width * 0.08f
+        val rightX = size.width * 0.92f
+        val tipWingX = size.width * 0.43f
+
+        drawLine(
+            color = color,
+            start = Offset(rightX, midY),
+            end = Offset(leftX, midY),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Round
+        )
+        val chevron = Path().apply {
+            moveTo(tipWingX, size.height * 0.12f)
+            lineTo(leftX, midY)
+            lineTo(tipWingX, size.height * 0.88f)
+        }
+        drawPath(
+            path = chevron,
+            color = color,
+            style = Stroke(
+                width = strokePx,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
+}
+
+/**
+ * Единый верхний бар экрана с аккуратной фиолетовой стрелкой назад из Figma.
  */
 @Composable
 fun TBackTopBar(
@@ -104,32 +147,9 @@ fun TBackTopBar(
                     .size(40.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onBackClick),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.CenterStart
             ) {
-                Canvas(modifier = Modifier.size(18.dp)) {
-                    val midY = size.height / 2f
-                    drawLine(
-                        color = TPurple,
-                        start = Offset(size.width * 0.85f, midY),
-                        end = Offset(size.width * 0.15f, midY),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = TPurple,
-                        start = Offset(size.width * 0.45f, size.height * 0.2f),
-                        end = Offset(size.width * 0.15f, midY),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = TPurple,
-                        start = Offset(size.width * 0.45f, size.height * 0.8f),
-                        end = Offset(size.width * 0.15f, midY),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
+                TBackArrowIcon()
             }
 
             if (!title.isNullOrBlank()) {

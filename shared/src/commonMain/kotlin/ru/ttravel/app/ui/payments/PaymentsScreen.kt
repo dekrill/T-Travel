@@ -1,6 +1,7 @@
 package ru.ttravel.app.ui.payments
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,11 +41,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.jetbrains.compose.resources.painterResource
 import ru.ttravel.app.theme.TBlack
 import ru.ttravel.app.theme.TBorderGray
 import ru.ttravel.app.theme.TGreen
@@ -58,6 +61,8 @@ import ru.ttravel.app.ui.expenses.AmountText
 import ru.ttravel.app.ui.expenses.ElevatedInfoCard
 import ru.ttravel.app.ui.expenses.TTravelBottomTabBar
 import ru.ttravel.app.ui.expenses.formatKopecks
+import ttravel.shared.generated.resources.Res
+import ttravel.shared.generated.resources.ic_ruble_badge
 
 private val CoinSilverLight = Color(0xFFE7EAEE)
 private val CoinSilverDark = Color(0xFFB5BCC6)
@@ -439,20 +444,14 @@ private fun PaymentFeedIcon(iconType: PaymentFeedIconType) {
             }
         }
         PaymentFeedIconType.DEFAULT -> {
-            Box(
+            Image(
+                painter = painterResource(Res.drawable.ic_ruble_badge),
+                contentDescription = "Деньги",
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(TLightGray),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "₽",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TBlack
-                )
-            }
+            )
         }
     }
 }

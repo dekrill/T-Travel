@@ -121,12 +121,7 @@ fun SelectDatesScreen(
                     .clickable { onBackClick() },
                 contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    text = "←",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PurpleAccent
-                )
+                ru.ttravel.app.ui.components.TBackArrowIcon()
             }
 
             Spacer(modifier = Modifier.height(16.dp))

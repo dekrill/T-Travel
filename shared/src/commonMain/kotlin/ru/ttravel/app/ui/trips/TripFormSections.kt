@@ -40,6 +40,8 @@ import ttravel.shared.generated.resources.ic_gallery
 import ttravel.shared.generated.resources.ic_link
 import ttravel.shared.generated.resources.ic_qr_scan
 
+const val MAX_TRIP_TITLE_LENGTH = 25
+
 @Composable
 fun TripFormStepHeader(
     stepNumber: String,
@@ -49,17 +51,17 @@ fun TripFormStepHeader(
     Column(modifier = modifier) {
         Text(
             text = stepNumber,
-            fontSize = 18.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.Bold,
             color = TBlack
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = description,
-            fontSize = 14.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.Normal,
             color = TSecondaryText,
-            lineHeight = 18.sp
+            lineHeight = 21.sp
         )
     }
 }
@@ -83,24 +85,24 @@ fun TripFriendsSection(
             description = "Соберите компанию в одной группе и распределите роли"
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(if (canEditMembers) 1f else 0.6f),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(26.dp),
             color = TWhite,
-            shadowElevation = 4.dp
+            shadowElevation = 6.dp
         ) {
-            Column(modifier = Modifier.padding(18.dp)) {
+            Column(modifier = Modifier.padding(20.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "Мои друзья",
-                        fontSize = 19.sp,
+                        fontSize = 21.sp,
                         fontWeight = FontWeight.Bold,
                         color = TBlack,
                         modifier = Modifier.weight(1f)
@@ -169,6 +171,7 @@ fun TripFriendsSection(
                                     name = friend.name,
                                     role = TripRole.MEMBER,
                                     hat = hatFromCode(friend.activeHatCode),
+                                    avatarPreset = friend.avatarPreset,
                                     size = 44.dp
                                 )
 

@@ -60,6 +60,7 @@ fun TransferReceiptScreen(
     balanceBeforeKopecks: Long,
     balanceAfterKopecks: Long,
     onDoneClick: () -> Unit,
+    cardStyle: String? = null,
     showTravelCardPromo: Boolean = !isTravelCard,
     onOrderTravelCardClick: () -> Unit = {}
 ) {
@@ -128,7 +129,8 @@ fun TransferReceiptScreen(
                 ) {
                     TripCardThumbnail(
                         last4 = cardLast4,
-                        isTravelCard = isTravelCard
+                        isTravelCard = isTravelCard,
+                        cardStyle = cardStyle
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {

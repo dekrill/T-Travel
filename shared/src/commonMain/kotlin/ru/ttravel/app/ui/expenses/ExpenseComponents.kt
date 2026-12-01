@@ -68,6 +68,7 @@ import ru.ttravel.app.theme.TSecondaryText
 import ru.ttravel.app.theme.TWhite
 import ru.ttravel.app.theme.TYellow
 import ttravel.shared.generated.resources.Res
+import ttravel.shared.generated.resources.ic_ruble_badge
 import ttravel.shared.generated.resources.ic_t_shield
 import ttravel.shared.generated.resources.ic_tab_payments
 import ttravel.shared.generated.resources.ic_tab_trips
@@ -334,28 +335,14 @@ fun MerchantLogoBadge(
     modifier: Modifier = Modifier
 ) {
     if (paymentType == ExpensePaymentType.CASH) {
-        Box(
+        Image(
+            painter = painterResource(Res.drawable.ic_ruble_badge),
+            contentDescription = "Наличные",
+            contentScale = ContentScale.Fit,
             modifier = modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(CashCircleBlue),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(size * 0.62f)
-                    .clip(CircleShape)
-                    .background(CashInnerBlue),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "₽",
-                    fontSize = (size.value * 0.34f).sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TWhite
-                )
-            }
-        }
+        )
         return
     }
 
@@ -390,30 +377,42 @@ fun MerchantLogoBadge(
                     .border(1.dp, TBorderGray, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(size * 0.56f)) {
-                    val w = this.size.width
-                    val h = this.size.height
-                    val barW = w * 0.16f
-                    drawLine(
-                        color = TBlack,
-                        start = Offset(w * 0.18f, h * 0.72f),
-                        end = Offset(w * 0.34f, h * 0.48f),
-                        strokeWidth = barW,
-                        cap = StrokeCap.Butt
-                    )
-                    drawLine(
-                        color = TBlack,
-                        start = Offset(w * 0.44f, h * 0.72f),
-                        end = Offset(w * 0.62f, h * 0.32f),
-                        strokeWidth = barW,
-                        cap = StrokeCap.Butt
-                    )
-                    drawLine(
-                        color = TBlack,
-                        start = Offset(w * 0.70f, h * 0.72f),
-                        end = Offset(w * 0.90f, h * 0.16f),
-                        strokeWidth = barW,
-                        cap = StrokeCap.Butt
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Canvas(modifier = Modifier.size(width = size * 0.56f, height = size * 0.34f)) {
+                        val w = this.size.width
+                        val h = this.size.height
+                        val barW = w * 0.16f
+                        drawLine(
+                            color = TBlack,
+                            start = Offset(w * 0.22f, h * 0.92f),
+                            end = Offset(w * 0.35f, h * 0.56f),
+                            strokeWidth = barW,
+                            cap = StrokeCap.Butt
+                        )
+                        drawLine(
+                            color = TBlack,
+                            start = Offset(w * 0.48f, h * 0.92f),
+                            end = Offset(w * 0.63f, h * 0.32f),
+                            strokeWidth = barW,
+                            cap = StrokeCap.Butt
+                        )
+                        drawLine(
+                            color = TBlack,
+                            start = Offset(w * 0.74f, h * 0.92f),
+                            end = Offset(w * 0.91f, h * 0.08f),
+                            strokeWidth = barW,
+                            cap = StrokeCap.Butt
+                        )
+                    }
+                    Text(
+                        text = "adidas",
+                        fontSize = (size.value * 0.16f).sp,
+                        lineHeight = (size.value * 0.17f).sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TBlack
                     )
                 }
             }
@@ -600,22 +599,46 @@ fun ExpenseOperationRow(
 fun TripCardThumbnail(
     last4: String,
     isTravelCard: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardStyle: String? = null
 ) {
-    val brush = if (isTravelCard) {
-        Brush.linearGradient(listOf(CardTravelBrownLight, CardTravelBrownDark))
-    } else {
-        Brush.linearGradient(listOf(CardBlackTop, CardBlackBottom))
+    val normalizedStyle = cardStyle?.lowercase()
+    if (normalizedStyle != null && (normalizedStyle.startsWith("travel") || normalizedStyle == "t_travel")) {
+        ru.ttravel.app.ui.cards.CardMiniArtwork(
+            cardStyle = normalizedStyle,
+            last4 = last4
+        )
+        return
     }
+
+    val brush = when {
+        normalizedStyle == "debit" || normalizedStyle == "red" ->
+            Brush.linearGradient(listOf(Color(0xFFE6003A), Color(0xFF9E0028)))
+        normalizedStyle == "money" || normalizedStyle == "white" ->
+            Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F4F7)))
+        isTravelCard ->
+            Brush.linearGradient(listOf(CardTravelBrownLight, CardTravelBrownDark))
+        else ->
+            Brush.linearGradient(listOf(CardBlackTop, CardBlackBottom))
+    }
+    val isLight = normalizedStyle == "money" || normalizedStyle == "white"
+    val contentColor = if (isLight) TBlack else TWhite
 
     Box(
         modifier = modifier
             .size(width = 58.dp, height = 38.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(brush)
+            .then(
+                if (isLight) {
+                    Modifier.border(0.75.dp, TBorderGray, RoundedCornerShape(8.dp))
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
-        if (!isTravelCard) {
+        if (!isTravelCard && !isLight && normalizedStyle != "debit" && normalizedStyle != "red") {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -628,14 +651,14 @@ fun TripCardThumbnail(
             text = last4,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
-            color = TWhite,
+            color = contentColor,
             modifier = Modifier.align(Alignment.BottomStart)
         )
         Text(
             text = "МИР",
             fontSize = 7.sp,
             fontWeight = FontWeight.Bold,
-            color = TWhite.copy(alpha = 0.8f),
+            color = contentColor.copy(alpha = 0.8f),
             modifier = Modifier.align(Alignment.BottomEnd)
         )
     }

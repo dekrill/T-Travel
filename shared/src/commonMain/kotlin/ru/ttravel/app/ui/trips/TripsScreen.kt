@@ -1,10 +1,11 @@
 package ru.ttravel.app.ui.trips
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -17,10 +18,12 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.ttravel.app.data.model.TripDto
@@ -203,13 +206,13 @@ fun TripsScreen(
             Text(
                 text = "Поездки",
                 fontSize = 30.sp,
-                lineHeight = 35.sp,
+                lineHeight = 36.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF303030),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
@@ -252,26 +255,36 @@ fun TripsScreen(
                         )
                     }
                 } else {
+                    val sectionEntries = remember(groupedTrips) { groupedTrips.entries.toList() }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(bottom = 90.dp)
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                        contentPadding = PaddingValues(bottom = 96.dp)
                     ) {
-                        groupedTrips.forEach { (sectionHeader, tripsInSection) ->
+                        sectionEntries.forEachIndexed { sectionIndex, (sectionHeader, tripsInSection) ->
                             item(key = "header_$sectionHeader") {
                                 Text(
                                     text = sectionHeader,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF303030),
-                                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                                    modifier = Modifier.padding(
+                                        top = if (sectionIndex == 0) 0.dp else 20.dp,
+                                        bottom = 10.dp
+                                    )
                                 )
                             }
 
-                            items(tripsInSection, key = { it.id }) { item ->
-                                TripCardFigma(
-                                    item = item,
-                                    onClick = { onTripClick(item.originalDto) }
+                            itemsIndexed(tripsInSection, key = { _, item -> item.id }) { cardIndex, item ->
+                                TMiniTripCard(
+                                    title = item.title,
+                                    roleText = item.roleText,
+                                    durationText = item.durationText,
+                                    coverUrl = item.originalDto.coverUrl,
+                                    onClick = { onTripClick(item.originalDto) },
+                                    modifier = Modifier.padding(
+                                        bottom = if (cardIndex < tripsInSection.lastIndex) 20.dp else 0.dp
+                                    )
                                 )
                             }
                         }
@@ -296,79 +309,127 @@ fun TripsScreen(
     }
 }
 
+/**
+ * Мини-карточка поездки в списке («Поездки» и «История путешествий» профиля друга)
+ * по макету `142:2185` в Figma.
+ */
 @Composable
-private fun TripCardFigma(
-    item: TripUiModel,
-    onClick: () -> Unit
+fun TMiniTripCard(
+    title: String,
+    roleText: String,
+    durationText: String,
+    coverUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val coverUrl = item.originalDto.coverUrl
     val hasCover = !coverUrl.isNullOrBlank()
-    val titleColor = if (hasCover) Color.White else Color(0xFF303030)
-    val metaColor = if (hasCover) Color.White.copy(alpha = 0.9f) else Color(0xFF6B7280)
-    val chevronColor = if (hasCover) Color.White else Color(0xFF9CA3AF)
+    val titleColor = if (hasCover) TWhite else Color(0xFF303030)
+    val metaColor = if (hasCover) TWhite else Color(0xFF929498)
+    val chevronColor = if (hasCover) TWhite else Color(0xFF929498)
 
     Surface(
-        modifier = Modifier
+        onClick = onClick,
+        modifier = modifier
             .fillMaxWidth()
-            .height(134.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(onClick = onClick),
+            .defaultMinSize(minHeight = 134.dp),
         shape = RoundedCornerShape(26.dp),
-        color = Color(0xFFF2F3F5)
+        color = TWhite,
+        shadowElevation = 6.dp
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 134.dp)
+        ) {
             if (hasCover) {
                 TripCoverBackground(
                     coverUrl = coverUrl,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.matchParentSize()
                 )
             }
 
-            Box(
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 18.dp)
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 134.dp)
+                    .padding(horizontal = 25.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(
-                    modifier = Modifier.align(Alignment.TopStart)
-                ) {
-                    Text(
-                        text = item.title,
-                        fontSize = 30.sp,
-                        lineHeight = 35.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = titleColor
-                    )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 30.sp,
+                            lineHeight = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = titleColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        TMiniTripChevron(
+                            color = chevronColor,
+                            modifier = Modifier.padding(top = 10.dp)
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = item.roleText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = metaColor
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = item.durationText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = metaColor
-                    )
                 }
 
-                Text(
-                    text = "›",
-                    fontSize = 28.sp,
-                    color = chevronColor,
-                    fontWeight = FontWeight.Light,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 4.dp)
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = roleText,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = metaColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(3.dp))
+
+                    Text(
+                        text = durationText,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = metaColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+internal fun TMiniTripChevron(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(width = 8.dp, height = 15.dp)) {
+        val stroke = 2.dp.toPx()
+        drawLine(
+            color = color,
+            start = Offset(stroke * 0.5f, stroke * 0.5f),
+            end = Offset(size.width - stroke * 0.5f, size.height * 0.5f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width - stroke * 0.5f, size.height * 0.5f),
+            end = Offset(stroke * 0.5f, size.height - stroke * 0.5f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
     }
 }

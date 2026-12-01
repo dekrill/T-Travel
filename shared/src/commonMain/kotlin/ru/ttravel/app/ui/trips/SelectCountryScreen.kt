@@ -157,12 +157,7 @@ fun SelectCountryScreen(
                 },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "←",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF8A3FFC)
-            )
+            ru.ttravel.app.ui.components.TBackArrowIcon()
         }
 
         Spacer(modifier = Modifier.height(16.dp))

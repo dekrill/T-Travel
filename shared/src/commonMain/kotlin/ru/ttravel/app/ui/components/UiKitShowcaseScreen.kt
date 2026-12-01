@@ -114,12 +114,14 @@ fun UiKitShowcaseScreen(
                     name = "Полина",
                     role = TripRole.MEMBER,
                     hat = CountryHat.THAILAND,
+                    avatarPreset = "female",
                     showNameAndRole = true
                 )
                 TAvatar(
                     name = "Ева",
                     role = TripRole.MEMBER,
                     hat = CountryHat.JAPAN,
+                    avatarPreset = "female",
                     showNameAndRole = true
                 )
                 TAvatar(
