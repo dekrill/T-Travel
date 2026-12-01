@@ -86,6 +86,7 @@ import ru.ttravel.app.util.rememberClipboardWriter
 import ttravel.shared.generated.resources.Res
 import ttravel.shared.generated.resources.ic_edit_pencil
 import ttravel.shared.generated.resources.ic_link
+import ttravel.shared.generated.resources.ic_plus_bold
 import ttravel.shared.generated.resources.ic_qr_scan
 import ttravel.shared.generated.resources.ic_ruble_badge
 import ttravel.shared.generated.resources.story_currency
@@ -643,10 +644,11 @@ fun HomeScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Spacer(modifier = Modifier.height(18.dp))
-                                    Text(
-                                        text = "+",
-                                        fontSize = 28.sp,
-                                        color = TBlack
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_plus_bold),
+                                        contentDescription = null,
+                                        tint = TBlack,
+                                        modifier = Modifier.size(26.dp)
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
