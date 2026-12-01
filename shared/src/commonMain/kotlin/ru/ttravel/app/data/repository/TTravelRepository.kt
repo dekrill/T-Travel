@@ -28,6 +28,7 @@ import ru.ttravel.app.data.offline.OfflineSyncStore
 import ru.ttravel.app.data.offline.OperationType
 import ru.ttravel.app.data.offline.PendingOperation
 import ru.ttravel.app.data.remote.SupabaseClientProvider
+import ru.ttravel.app.domain.SettlementAllocator
 
 /**
  * Основной репозиторий приложения: Supabase (Postgrest, Auth, Storage) + локальная офлайн-очередь.
@@ -805,16 +806,37 @@ class TTravelRepository(
         tripIds: Set<String>?
     ): List<SettlementDto> {
         val existingKeys = remote.map { it.idempotencyKey }.toSet()
-        val pending = offlineStore.getPendingOperations()
-            .asSequence()
-            .filter { it.type == OperationType.CREATE_SETTLEMENT }
-            .mapNotNull { it.settlementPayload }
-            .filter { payload ->
+        val pendingOperations = offlineStore.getPendingOperations()
+            .filter { it.type == OperationType.CREATE_SETTLEMENT && it.settlementPayload != null }
+            .filter { op ->
+                val payload = op.settlementPayload!!
                 payload.idempotencyKey !in existingKeys &&
                     (tripIds == null || (payload.tripId != null && payload.tripId in tripIds))
             }
-            .toList()
-        return pending + remote
+        val pending = pendingOperations.mapNotNull { it.settlementPayload }
+        val adjustedRemote = applyPendingPaymentsToRequests(remote, pendingOperations)
+        return pending + adjustedRemote
+    }
+
+    /**
+     * Локально применяет ещё не синхронизированные переводы к pending-запросам,
+     * чтобы после частичной оплаты без сети кнопка «Гасить долг» сразу показывала остаток.
+     */
+    private fun applyPendingPaymentsToRequests(
+        settlements: List<SettlementDto>,
+        pendingOperations: List<PendingOperation>
+    ): List<SettlementDto> {
+        var adjusted = settlements
+        for (op in pendingOperations) {
+            val payment = op.settlementPayload ?: continue
+            if (payment.kind != "transfer" || payment.status != "completed") continue
+            adjusted = SettlementAllocator.applyPayment(
+                settlements = adjusted,
+                requestIds = op.requestIds,
+                amountKopecks = payment.amountKopecks
+            )
+        }
+        return adjusted
     }
 
     suspend fun uploadReceipt(tripId: String, expenseId: String, imageBytes: ByteArray): Result<String> = runCatching {
@@ -914,25 +936,149 @@ class TTravelRepository(
     }
 
     /**
-     * Подтверждает и завершает ранее выставленный запрос перевода (`kind = "request", status = "pending"`),
-     * превращая его в выполненный перевод (`kind = "transfer", status = "completed"`).
+     * Проводит перевод и корректно распределяет его по выставленным запросам
+     * (`kind = "request", status = "pending"`). Если переведена только часть долга,
+     * запрос уменьшается до остатка и остаётся в статусе `pending`, поэтому кнопка
+     * «Гасить долг» продолжает отображаться с актуальной суммой. Если сумма покрывает
+     * запрос полностью — запрос закрывается.
      */
-    suspend fun completePendingTransferRequest(
-        settlementId: String,
+    suspend fun paySettlementRequests(
+        requestIds: List<String>,
+        tripId: String?,
+        fromUserId: String,
+        toUserId: String,
         amountKopecks: Long,
         fromCardId: String? = null
-    ): Result<SettlementDto?> = runCatching {
-        client.postgrest.from("settlements").update(
-            {
-                set("kind", "transfer")
-                set("status", "completed")
-                set("amount_kopecks", amountKopecks)
-                set("from_card_id", fromCardId)
+    ): Result<SettlementDto?> {
+        if (amountKopecks <= 0L) {
+            return Result.failure(IllegalArgumentException("Сумма перевода должна быть больше нуля"))
+        }
+        val ids = requestIds.distinct().filter { it.isNotBlank() }
+
+        // Прямой перевод без запроса и без поездки сохраняем в локальный кэш как раньше.
+        if (tripId == null && ids.isEmpty()) {
+            return createSettlementOfflineFirst(
+                tripId = null,
+                fromUserId = fromUserId,
+                toUserId = toUserId,
+                amountKopecks = amountKopecks,
+                fromCardId = fromCardId,
+                kind = "transfer"
+            )
+        }
+
+        val idempotencyKey = offlineStore.generateUuidV4()
+        val payload = SettlementDto(
+            tripId = tripId,
+            fromUserId = fromUserId,
+            toUserId = toUserId,
+            fromCardId = fromCardId,
+            amountKopecks = amountKopecks,
+            kind = "transfer",
+            status = "completed",
+            idempotencyKey = idempotencyKey
+        )
+
+        // Кладём операцию в офлайн-очередь с идентификаторами запросов: если сети нет,
+        // при синхронизации будет вызван тот же атомарный RPC.
+        offlineStore.enqueueOperation(
+            PendingOperation(
+                idempotencyKey = idempotencyKey,
+                type = OperationType.CREATE_SETTLEMENT,
+                settlementPayload = payload,
+                requestIds = ids
+            )
+        )
+
+        return runCatching {
+            executeSettlementPayment(payload, ids)
+            offlineStore.removeOperation(idempotencyKey)
+            payload
+        }
+    }
+
+    /**
+     * Атомарно создаёт перевод и уменьшает/закрывает связанные запросы долга.
+     * Основной путь — RPC `apply_settlement_payment`. Если миграция с RPC ещё
+     * не применена, используется клиентский fallback.
+     */
+    private suspend fun executeSettlementPayment(
+        payload: SettlementDto,
+        requestIds: List<String>
+    ) {
+        val params = buildJsonObject {
+            put("p_request_ids", json.encodeToJsonElement(requestIds))
+            put("p_amount_kopecks", payload.amountKopecks)
+            put("p_from_card_id", payload.fromCardId)
+            put("p_trip_id", payload.tripId)
+            put("p_to_user_id", payload.toUserId)
+            put("p_idempotency_key", payload.idempotencyKey)
+        }
+        try {
+            client.postgrest.rpc(
+                function = "apply_settlement_payment",
+                parameters = params
+            )
+        } catch (err: Throwable) {
+            if (!isMissingRpcError(err)) throw err
+            applySettlementPaymentFallback(payload, requestIds)
+        }
+    }
+
+    private suspend fun applySettlementPaymentFallback(
+        payload: SettlementDto,
+        requestIds: List<String>
+    ) {
+        val alreadySaved = client.postgrest.from("settlements")
+            .select { filter { eq("idempotency_key", payload.idempotencyKey) } }
+            .decodeList<SettlementDto>()
+            .isNotEmpty()
+        if (alreadySaved) return
+
+        client.postgrest.from("settlements")
+            .upsert(payload) {
+                onConflict = "idempotency_key"
             }
-        ) {
-            filter { eq("id", settlementId) }
-            select()
-        }.decodeList<SettlementDto>().firstOrNull()
+
+        val ids = requestIds.distinct().filter { it.isNotBlank() }
+        if (ids.isEmpty()) return
+
+        val requests = client.postgrest.from("settlements")
+            .select { filter { isIn("id", ids) } }
+            .decodeList<SettlementDto>()
+            .filter { it.kind == "request" && it.status == "pending" }
+        if (requests.isEmpty()) return
+
+        val adjusted = SettlementAllocator.applyPayment(
+            settlements = requests,
+            requestIds = ids,
+            amountKopecks = payload.amountKopecks
+        )
+        val adjustedById = adjusted.mapNotNull { row -> row.id?.let { it to row } }.toMap()
+
+        for (request in requests) {
+            val requestId = request.id ?: continue
+            val after = adjustedById[requestId]
+            when {
+                after == null -> client.postgrest.from("settlements").delete {
+                    filter { eq("id", requestId) }
+                }
+                after.amountKopecks != request.amountKopecks ->
+                    client.postgrest.from("settlements").update(
+                        { set("amount_kopecks", after.amountKopecks) }
+                    ) {
+                        filter { eq("id", requestId) }
+                    }
+            }
+        }
+    }
+
+    private fun isMissingRpcError(err: Throwable): Boolean {
+        val text = err.message.orEmpty()
+        return text.contains("PGRST202", ignoreCase = true) ||
+            text.contains("Could not find the function", ignoreCase = true) ||
+            (text.contains("apply_settlement_payment", ignoreCase = true) &&
+                text.contains("does not exist", ignoreCase = true))
     }
 
     suspend fun deleteSettlements(settlementIds: List<String>): Result<Unit> = runCatching {
@@ -960,10 +1106,14 @@ class TTravelRepository(
                 OperationType.CREATE_SETTLEMENT -> {
                     val payload = op.settlementPayload ?: continue
                     runCatching {
-                        client.postgrest.from("settlements")
-                            .upsert(payload) {
-                                onConflict = "idempotency_key"
-                            }
+                        if (op.requestIds.isNotEmpty()) {
+                            executeSettlementPayment(payload, op.requestIds)
+                        } else {
+                            client.postgrest.from("settlements")
+                                .upsert(payload) {
+                                    onConflict = "idempotency_key"
+                                }
+                        }
                     }.isSuccess
                 }
             }

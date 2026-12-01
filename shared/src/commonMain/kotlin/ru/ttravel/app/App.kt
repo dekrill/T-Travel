@@ -1282,31 +1282,17 @@ fun App() {
                         coroutineScope.launch {
                             val cardId = selected.id.takeIf { it.length == 36 }
                             if (!toUid.isNullOrBlank() && !fromUid.isNullOrBlank() && toUid != fromUid) {
-                                val primaryReqId = pendingReqIds.firstOrNull()
-                                val completedExisting = if (!primaryReqId.isNullOrBlank() && !tripId.isNullOrBlank()) {
-                                    repository.completePendingTransferRequest(
-                                        settlementId = primaryReqId,
-                                        amountKopecks = amount,
-                                        fromCardId = cardId
-                                    ).getOrNull()
-                                } else {
-                                    null
-                                }
-                                if (completedExisting != null) {
-                                    val extraIds = pendingReqIds.drop(1)
-                                    if (extraIds.isNotEmpty()) {
-                                        repository.deleteSettlements(extraIds)
-                                    }
-                                } else {
-                                    repository.createSettlementOfflineFirst(
-                                        tripId = tripId,
-                                        fromUserId = fromUid,
-                                        toUserId = toUid,
-                                        amountKopecks = amount,
-                                        fromCardId = cardId,
-                                        kind = "transfer"
-                                    )
-                                }
+                                // Переводим фактическую сумму. Если она меньше запроса,
+                                // RPC уменьшит запрос до остатка и оставит его pending —
+                                // кнопка «Гасить долг» продолжит показывать остаток.
+                                repository.paySettlementRequests(
+                                    requestIds = pendingReqIds,
+                                    tripId = tripId,
+                                    fromUserId = fromUid,
+                                    toUserId = toUid,
+                                    amountKopecks = amount,
+                                    fromCardId = cardId
+                                )
                             }
                             if (cardId != null) {
                                 repository.updateCardBalance(cardId, afterBalance)

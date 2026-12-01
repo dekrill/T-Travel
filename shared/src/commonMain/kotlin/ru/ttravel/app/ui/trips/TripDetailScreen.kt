@@ -565,19 +565,24 @@ fun TripDetailScreen(
                                             coroutineScope.launch {
                                                 var sent = 0
                                                 for (transfer in minimalTransfers) {
-                                                    val alreadyPending = settlements.any {
-                                                        it.kind == "request" &&
-                                                            it.status == "pending" &&
-                                                            it.fromUserId == transfer.fromUserId &&
-                                                            it.toUserId == transfer.toUserId &&
-                                                            it.amountKopecks == transfer.amountKopecks
-                                                    }
-                                                    if (!alreadyPending) {
+                                                    // Сравниваем не отдельные строки, а сумму уже выставленных
+                                                    // запросов: долг может быть разбит на несколько запросов.
+                                                    val alreadyRequested = settlements
+                                                        .filter {
+                                                            it.kind == "request" &&
+                                                                it.status == "pending" &&
+                                                                it.fromUserId == transfer.fromUserId &&
+                                                                it.toUserId == transfer.toUserId
+                                                        }
+                                                        .sumOf { it.amountKopecks }
+                                                    val amountToRequest = (transfer.amountKopecks - alreadyRequested)
+                                                        .coerceAtLeast(0L)
+                                                    if (amountToRequest > 0L) {
                                                         repository.createSettlementOfflineFirst(
                                                             tripId = tripId,
                                                             fromUserId = transfer.fromUserId,
                                                             toUserId = transfer.toUserId,
-                                                            amountKopecks = transfer.amountKopecks,
+                                                            amountKopecks = amountToRequest,
                                                             kind = "request"
                                                         ).onSuccess { sent++ }
                                                     }
